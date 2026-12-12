@@ -4,6 +4,9 @@ using System.Runtime.InteropServices;
 using System.Windows.Automation;
 using AudioSwitch.Core.Audio;
 using AudioSwitch.Core.Settings;
+using AudioSwitch.Flyout;
+using AudioSwitch.Osd;
+using AudioSwitch.Settings;
 using Xunit;
 
 namespace AudioSwitch.Tests;
@@ -69,14 +72,54 @@ public sealed partial class UiTests
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
 
-    private static AutomationElement? Window(int process, string title) =>
+    private static AutomationElement? Window(int process, string id) =>
         AutomationElement.RootElement.FindFirst(
             TreeScope.Children,
             new AndCondition(
                 new PropertyCondition(AutomationElement.ProcessIdProperty, process),
-                new PropertyCondition(AutomationElement.NameProperty, title)
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id)
             )
         );
+
+    // These tests drive a separate process. WPF exposes x:Name as the automation ID.
+    private static AutomationElement Named(AutomationElement parent, string id) =>
+        WaitForControl(
+            parent,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, id),
+            id
+        );
+
+    // Context menus and popups have their own windows outside the owner's automation tree.
+    private static AutomationElement PopupControl(int process, string id) =>
+        WaitForControl(
+            AutomationElement.RootElement,
+            new AndCondition(
+                new PropertyCondition(AutomationElement.ProcessIdProperty, process),
+                new PropertyCondition(AutomationElement.AutomationIdProperty, id)
+            ),
+            id
+        );
+
+    private static AutomationElement WaitForControl(
+        AutomationElement parent,
+        Condition condition,
+        string description
+    )
+    {
+        AutomationElement? element = null;
+        Wait(
+            () => (element = parent.FindFirst(TreeScope.Descendants, condition)) is not null,
+            $"Missing control: {description}"
+        );
+        return element!;
+    }
+
+    private static AutomationElement[] ColorSliders(AutomationElement window) =>
+        [
+            Named(window, nameof(DeviceEditor.hue)),
+            Named(window, nameof(DeviceEditor.saturation)),
+            Named(window, nameof(DeviceEditor.brightness)),
+        ];
 
     private static AutomationElement Find(
         AutomationElement parent,
@@ -93,13 +136,7 @@ public sealed partial class UiTests
             );
         }
 
-        AutomationElement? element = null;
-        // Theme changes and tab selection update the automation tree asynchronously.
-        Wait(
-            () => (element = parent.FindFirst(TreeScope.Descendants, condition)) is not null,
-            $"Missing {type.ProgrammaticName}: {name}"
-        );
-        return element!;
+        return WaitForControl(parent, condition, $"{type.ProgrammaticName}: {name}");
     }
 
     private static void Select(AutomationElement element) =>
@@ -168,7 +205,7 @@ public sealed partial class UiTests
         {
             AutomationElement? flyout = null;
             Wait(
-                () => (flyout = Window(process.Id, "AudioSwitch")) is not null,
+                () => (flyout = Window(process.Id, nameof(FlyoutWindow))) is not null,
                 "Flyout did not appear."
             );
             void AssertFocus()
@@ -237,12 +274,12 @@ public sealed partial class UiTests
                 // Exercise the tray callback without switching the default audio device.
                 Assert.True(PostMessage(tray, 0x8001, 0, 0x400));
                 Wait(
-                    () => Window(process.Id, "AudioSwitch") is null,
+                    () => Window(process.Id, nameof(FlyoutWindow)) is null,
                     "Tray toggle did not hide the flyout."
                 );
                 Assert.True(PostMessage(tray, 0x8001, 0, 0x400));
                 Wait(
-                    () => (flyout = Window(process.Id, "AudioSwitch")) is not null,
+                    () => (flyout = Window(process.Id, nameof(FlyoutWindow))) is not null,
                     "Tray toggle did not reopen the flyout."
                 );
                 AssertFocus();
@@ -251,38 +288,17 @@ public sealed partial class UiTests
 
             Assert.True(PostMessage(tray, 0x8001, 0, 0x400));
             Wait(
-                () => Window(process.Id, "AudioSwitch") is null,
+                () => Window(process.Id, nameof(FlyoutWindow)) is null,
                 "Flyout did not hide before opening the tray menu."
             );
             Assert.True(PostMessage(tray, 0x8001, 0, 0x7b));
-            AutomationElement? playback = null;
+            Invoke(PopupControl(process.Id, nameof(Direction.Playback)));
             Wait(
-                () =>
-                    (
-                        playback = AutomationElement.RootElement.FindFirst(
-                            TreeScope.Descendants,
-                            new AndCondition(
-                                new PropertyCondition(
-                                    AutomationElement.ProcessIdProperty,
-                                    process.Id
-                                ),
-                                new PropertyCondition(
-                                    AutomationElement.NameProperty,
-                                    "Playback devices"
-                                )
-                            )
-                        )
-                    )
-                        is not null,
-                "Tray menu did not appear."
-            );
-            Invoke(playback!);
-            Wait(
-                () => (flyout = Window(process.Id, "AudioSwitch")) is not null,
+                () => (flyout = Window(process.Id, nameof(FlyoutWindow))) is not null,
                 "Tray menu did not open the flyout."
             );
             AssertFocus();
-            Assert.NotNull(Find(flyout!, ControlType.Text, "Playback"));
+            Assert.Equal("Playback", Named(flyout!, nameof(FlyoutWindow.title)).Current.Name);
             Assert.Null(
                 flyout!.FindFirst(
                     TreeScope.Descendants,
@@ -290,35 +306,17 @@ public sealed partial class UiTests
                 )
             );
             Assert.True(PostMessage(tray, 0x8001, 0, 0x400));
-            Wait(() => Window(process.Id, "AudioSwitch") is null, "Playback flyout did not hide.");
-            Assert.True(PostMessage(tray, 0x8001, 0, 0x7b));
-            AutomationElement? recording = null;
             Wait(
-                () =>
-                    (
-                        recording = AutomationElement.RootElement.FindFirst(
-                            TreeScope.Descendants,
-                            new AndCondition(
-                                new PropertyCondition(
-                                    AutomationElement.ProcessIdProperty,
-                                    process.Id
-                                ),
-                                new PropertyCondition(
-                                    AutomationElement.NameProperty,
-                                    "Recording devices"
-                                )
-                            )
-                        )
-                    )
-                        is not null,
-                "Tray menu did not reappear."
+                () => Window(process.Id, nameof(FlyoutWindow)) is null,
+                "Playback flyout did not hide."
             );
-            Invoke(recording!);
+            Assert.True(PostMessage(tray, 0x8001, 0, 0x7b));
+            Invoke(PopupControl(process.Id, nameof(Direction.Recording)));
             Wait(
-                () => (flyout = Window(process.Id, "AudioSwitch")) is not null,
+                () => (flyout = Window(process.Id, nameof(FlyoutWindow))) is not null,
                 "Recording flyout did not appear."
             );
-            Assert.NotNull(Find(flyout!, ControlType.Text, "Recording"));
+            Assert.Equal("Recording", Named(flyout!, nameof(FlyoutWindow.title)).Current.Name);
             Assert.Null(
                 flyout!.FindFirst(
                     TreeScope.Descendants,
@@ -326,10 +324,13 @@ public sealed partial class UiTests
                 )
             );
             Assert.True(PostMessage(tray, 0x8001, 0, 0x400));
-            Wait(() => Window(process.Id, "AudioSwitch") is null, "Recording flyout did not hide.");
+            Wait(
+                () => Window(process.Id, nameof(FlyoutWindow)) is null,
+                "Recording flyout did not hide."
+            );
             Assert.True(PostMessage(tray, 0x8001, 0, 0x400));
             Wait(
-                () => (flyout = Window(process.Id, "AudioSwitch")) is not null,
+                () => (flyout = Window(process.Id, nameof(FlyoutWindow))) is not null,
                 "Combined flyout did not reopen."
             );
             AssertBothGroups();
@@ -478,22 +479,22 @@ public sealed partial class UiTests
         {
             AutomationElement? settings = null;
             Wait(
-                () => (settings = Window(process.Id, "AudioSwitch Settings")) is not null,
+                () => (settings = Window(process.Id, nameof(SettingsWindow))) is not null,
                 "Settings window did not appear."
             );
             var transform = (TransformPattern)settings!.GetCurrentPattern(TransformPattern.Pattern);
             Assert.False(transform.Current.CanResize);
-            var lastOption = Find(settings, ControlType.CheckBox, "Enable global volume scrolling");
+            var lastOption = Named(settings, nameof(SettingsWindow.volumeScroll));
             Assert.False(lastOption.Current.IsOffscreen);
             Assert.True(
                 lastOption.Current.BoundingRectangle.Bottom
-                    < Find(settings, ControlType.Button, "Apply").Current.BoundingRectangle.Top
+                    < Named(
+                        settings,
+                        nameof(SettingsWindow.applyButton)
+                    ).Current.BoundingRectangle.Top
             );
-            var appearance = Find(settings!, ControlType.ComboBox);
-            var group = settings!.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ComboBox)
-            )[1];
+            var appearance = Named(settings!, nameof(SettingsWindow.theme));
+            var group = Named(settings!, nameof(SettingsWindow.deviceGroup));
             Assert.Equal(
                 "Playback",
                 ((SelectionPattern)group.GetCurrentPattern(SelectionPattern.Pattern))
@@ -512,31 +513,39 @@ public sealed partial class UiTests
             Choose(appearance, "Dark");
             Choose(appearance, "Light");
             Assert.False(File.Exists(config), "Previewing a theme unexpectedly saved settings.");
-            var modifiers = Find(settings!, ControlType.Button, "Mouse-wheel modifiers");
+            var modifiers = Named(settings!, nameof(SettingsWindow.scrollPicker));
             Invoke(modifiers);
-            AutomationElement Modifier(string name) =>
-                AutomationElement.RootElement.FindFirst(
-                    TreeScope.Descendants,
-                    new AndCondition(
-                        new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id),
-                        new PropertyCondition(
-                            AutomationElement.ControlTypeProperty,
-                            ControlType.MenuItem
-                        ),
-                        new PropertyCondition(AutomationElement.NameProperty, name)
-                    )
-                ) ?? throw new InvalidOperationException("Missing modifier " + name);
-            var ctrl = (TogglePattern)Modifier("Ctrl").GetCurrentPattern(TogglePattern.Pattern);
+
+            var ctrl = (TogglePattern)
+                PopupControl(process.Id, nameof(ScrollModifierPicker.controlKey))
+                    .GetCurrentPattern(TogglePattern.Pattern);
             ctrl.Toggle();
             Assert.Equal(ToggleState.On, ctrl.Current.ToggleState);
-            var shift = (TogglePattern)Modifier("Shift").GetCurrentPattern(TogglePattern.Pattern);
+            var shift = (TogglePattern)
+                PopupControl(process.Id, nameof(ScrollModifierPicker.shiftKey))
+                    .GetCurrentPattern(TogglePattern.Pattern);
             shift.Toggle();
             Assert.Equal(ToggleState.On, shift.Current.ToggleState);
             Invoke(modifiers);
-            foreach (var name in new[] { "General", "Playback", "Recording", "Hotkeys", "OSD" })
+            foreach (
+                var tab in new[]
+                {
+                    nameof(SettingsWindow.generalTab),
+                    nameof(SettingsWindow.playbackTab),
+                    nameof(SettingsWindow.recordingTab),
+                    nameof(SettingsWindow.pairsTab),
+                    nameof(SettingsWindow.hotkeysTab),
+                    nameof(SettingsWindow.osdTab),
+                }
+            )
             {
-                Select(Find(settings!, ControlType.TabItem, name));
-                if (name is "Playback" or "Recording")
+                Select(Named(settings!, tab));
+                if (
+                    tab
+                    is nameof(SettingsWindow.playbackTab)
+                        or nameof(SettingsWindow.recordingTab)
+                        or nameof(SettingsWindow.pairsTab)
+                )
                 {
                     continue;
                 }
@@ -554,8 +563,8 @@ public sealed partial class UiTests
                 );
             }
 
-            Select(Find(settings!, ControlType.TabItem, "Playback"));
-            var deviceList = Find(settings!, ControlType.List);
+            Select(Named(settings!, nameof(SettingsWindow.playbackTab)));
+            var deviceList = Named(settings!, nameof(SettingsWindow.playbackDevices));
             var deviceRows = deviceList.FindAll(
                 TreeScope.Children,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem)
@@ -563,13 +572,9 @@ public sealed partial class UiTests
             if (deviceRows.Count > 0)
             {
                 Select(deviceRows[deviceRows.Count - 1]);
-                var sliders = settings!.FindAll(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider)
-                );
-                Assert.Equal(3, sliders.Count);
+                var sliders = ColorSliders(settings!);
                 var values = new[] { 210d, 75d, -20d };
-                for (var i = 0; i < sliders.Count; i++)
+                for (var i = 0; i < sliders.Length; i++)
                 {
                     var range = (RangeValuePattern)
                         sliders[i].GetCurrentPattern(RangeValuePattern.Pattern);
@@ -577,34 +582,21 @@ public sealed partial class UiTests
                     Assert.Equal(values[i], range.Current.Value);
                 }
 
-                var previews = settings
-                    .FindAll(
-                        TreeScope.Descendants,
-                        new PropertyCondition(
-                            AutomationElement.ControlTypeProperty,
-                            ControlType.Image
-                        )
+                var iconPreview = Named(settings!, nameof(DeviceEditor.preview));
+                Assert.StartsWith("Tray icon ", iconPreview.Current.Name);
+                Assert.False(iconPreview.Current.IsOffscreen);
+                Assert.True(
+                    settings.Current.BoundingRectangle.Contains(
+                        iconPreview.Current.BoundingRectangle
                     )
-                    .Cast<AutomationElement>()
-                    .Where(element => element.Current.Name.StartsWith("Tray icon "))
-                    .ToArray();
-                Assert.Single(previews);
-                foreach (var iconPreview in previews)
-                {
-                    Assert.False(iconPreview.Current.IsOffscreen);
-                    Assert.True(
-                        settings.Current.BoundingRectangle.Contains(
-                            iconPreview.Current.BoundingRectangle
-                        )
-                    );
-                    Assert.True(
-                        iconPreview.Current.BoundingRectangle.Bottom
-                            <= sliders[0].Current.BoundingRectangle.Top
-                    );
-                }
+                );
+                Assert.True(
+                    iconPreview.Current.BoundingRectangle.Bottom
+                        <= sliders[0].Current.BoundingRectangle.Top
+                );
 
                 Assert.Null(
-                    settings.FindFirst(
+                    settings!.FindFirst(
                         TreeScope.Descendants,
                         new AndCondition(
                             new PropertyCondition(
@@ -615,31 +607,32 @@ public sealed partial class UiTests
                         )
                     )
                 );
-                var resetDevice = Find(settings, ControlType.Button, "Reset device");
+                var resetDevice = Named(settings, nameof(DeviceEditor.resetDevice));
                 Assert.False(resetDevice.Current.IsOffscreen);
                 Assert.True(
                     resetDevice.Current.BoundingRectangle.Bottom
-                        < previews[0].Current.BoundingRectangle.Top
+                        < iconPreview.Current.BoundingRectangle.Top
                 );
                 (
                     (TogglePattern)
-                        Find(settings!, ControlType.CheckBox, "Use custom name")
+                        Named(settings!, nameof(DeviceEditor.customName))
                             .GetCurrentPattern(TogglePattern.Pattern)
                 ).Toggle();
                 (
                     (ValuePattern)
-                        Find(settings!, ControlType.Edit).GetCurrentPattern(ValuePattern.Pattern)
+                        Named(settings!, nameof(DeviceEditor.customNameInput))
+                            .GetCurrentPattern(ValuePattern.Pattern)
                 ).SetValue("000 Custom OSD device");
             }
 
-            Select(Find(settings!, ControlType.TabItem, "OSD"));
-            Invoke(Find(settings!, ControlType.Button, "Device preview"));
+            Select(Named(settings!, nameof(SettingsWindow.osdTab)));
+            Invoke(Named(settings!, nameof(SettingsWindow.devicePreview)));
             if (deviceRows.Count > 0)
             {
-                var deviceOsd = Window(process.Id, "AudioSwitch OSD")!;
+                var deviceOsd = Window(process.Id, nameof(OsdWindow))!;
                 Assert.NotNull(Find(deviceOsd, ControlType.Text, "000 Custom OSD device"));
-                Select(Find(settings!, ControlType.TabItem, "Playback"));
-                var sortedRows = Find(settings!, ControlType.List)
+                Select(Named(settings!, nameof(SettingsWindow.playbackTab)));
+                var sortedRows = Named(settings!, nameof(SettingsWindow.playbackDevices))
                     .FindAll(
                         TreeScope.Children,
                         new PropertyCondition(
@@ -648,14 +641,14 @@ public sealed partial class UiTests
                         )
                     );
                 Assert.NotNull(Find(sortedRows[0], ControlType.Text, "000 Custom OSD device"));
-                Select(Find(settings!, ControlType.TabItem, "OSD"));
+                Select(Named(settings!, nameof(SettingsWindow.osdTab)));
             }
 
             Wait(
-                () => Window(process.Id, "AudioSwitch OSD") is not null,
+                () => Window(process.Id, nameof(OsdWindow)) is not null,
                 "Entering the OSD tab did not show a preview."
             );
-            var combo = Find(settings!, ControlType.ComboBox);
+            var combo = Named(settings!, nameof(SettingsWindow.skins));
             foreach (
                 var skin in Environment.GetEnvironmentVariable("AUDIOSWITCH_TEST_SKINS") == "1"
                     ? Directory
@@ -683,24 +676,24 @@ public sealed partial class UiTests
                 (
                     (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern)
                 ).Collapse();
-                Invoke(Find(settings!, ControlType.Button, "Volume preview"));
+                Invoke(Named(settings!, nameof(SettingsWindow.volumePreview)));
                 Wait(
                     () =>
-                        Window(process.Id, "AudioSwitch OSD") is { } osd
+                        Window(process.Id, nameof(OsdWindow)) is { } osd
                         && osd.Current.BoundingRectangle.Width > 20,
                     "Preview failed for " + skin
                 );
-                Invoke(Find(settings!, ControlType.Button, "Mute preview"));
-                Invoke(Find(settings!, ControlType.Button, "Device preview"));
+                Invoke(Named(settings!, nameof(SettingsWindow.mutePreview)));
+                Invoke(Named(settings!, nameof(SettingsWindow.devicePreview)));
             }
 
-            Select(Find(settings!, ControlType.TabItem, "General"));
+            Select(Named(settings!, nameof(SettingsWindow.generalTab)));
             Wait(
-                () => Window(process.Id, "AudioSwitch OSD") is null,
+                () => Window(process.Id, nameof(OsdWindow)) is null,
                 "Leaving the OSD tab did not hide the preview."
             );
-            Select(Find(settings!, ControlType.TabItem, "OSD"));
-            var preview = Window(process.Id, "AudioSwitch OSD")!;
+            Select(Named(settings!, nameof(SettingsWindow.osdTab)));
+            var preview = Window(process.Id, nameof(OsdWindow))!;
             var before = preview.Current.BoundingRectangle;
             Assert.True(
                 SetWindowPos(
@@ -744,20 +737,20 @@ public sealed partial class UiTests
                 () => Math.Abs(preview.Current.BoundingRectangle.Top - taskbarY) <= 2,
                 "OSD did not move onto the taskbar area."
             );
-            Invoke(Find(settings!, ControlType.Button, "Volume preview"));
-            Select(Find(settings!, ControlType.TabItem, "General"));
+            Invoke(Named(settings!, nameof(SettingsWindow.volumePreview)));
+            Select(Named(settings!, nameof(SettingsWindow.generalTab)));
             Wait(
-                () => Window(process.Id, "AudioSwitch OSD") is null,
+                () => Window(process.Id, nameof(OsdWindow)) is null,
                 "OSD did not hide before position check."
             );
-            Select(Find(settings!, ControlType.TabItem, "OSD"));
+            Select(Named(settings!, nameof(SettingsWindow.osdTab)));
             Wait(
-                () => Window(process.Id, "AudioSwitch OSD") is not null,
+                () => Window(process.Id, nameof(OsdWindow)) is not null,
                 "OSD did not reopen for position check."
             );
             Assert.InRange(Math.Abs(preview.Current.BoundingRectangle.Left - taskbarX), 0, 2);
             Assert.InRange(Math.Abs(preview.Current.BoundingRectangle.Top - taskbarY), 0, 2);
-            Invoke(Find(settings!, ControlType.Button, "Apply"));
+            Invoke(Named(settings!, nameof(SettingsWindow.applyButton)));
             Wait(() => File.Exists(config), "Apply did not persist settings.");
             var saved = new SettingsStore(config).Load();
             if (deviceRows.Count > 0)
@@ -776,9 +769,9 @@ public sealed partial class UiTests
             Assert.InRange(Math.Abs(saved.Osd.Left - preview.Current.BoundingRectangle.Left), 0, 2);
             Assert.InRange(Math.Abs(saved.Osd.Top - preview.Current.BoundingRectangle.Top), 0, 2);
             var savedText = File.ReadAllText(config);
-            Select(Find(settings!, ControlType.TabItem, "General"));
-            Choose(Find(settings!, ControlType.ComboBox), "Dark");
-            Invoke(Find(settings!, ControlType.Button, "Cancel"));
+            Select(Named(settings!, nameof(SettingsWindow.generalTab)));
+            Choose(Named(settings!, nameof(SettingsWindow.theme)), "Dark");
+            Invoke(Named(settings!, nameof(SettingsWindow.cancelButton)));
             Assert.True(process.WaitForExit(5000), "Tray did not shut down cleanly.");
             Assert.Equal(savedText, File.ReadAllText(config));
         }

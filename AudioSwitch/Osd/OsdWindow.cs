@@ -58,6 +58,7 @@ internal sealed partial class OsdWindow : Window
     internal OsdWindow()
     {
         Title = "AudioSwitch OSD";
+        Name = nameof(OsdWindow);
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;

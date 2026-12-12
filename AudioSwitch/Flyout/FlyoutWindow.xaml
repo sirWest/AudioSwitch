@@ -4,6 +4,7 @@
   xmlns:local="clr-namespace:AudioSwitch.Flyout"
   x:Class="AudioSwitch.Flyout.FlyoutWindow"
   x:ClassModifier="internal"
+  AutomationProperties.AutomationId="FlyoutWindow"
   PreviewMouseWheel="WindowPreviewMouseWheel"
   SourceInitialized="WindowSourceInitialized"
   ContentRendered="WindowContentRendered"

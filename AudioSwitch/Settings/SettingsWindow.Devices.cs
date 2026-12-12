@@ -192,6 +192,8 @@ internal sealed partial class SettingsWindow
         }
         editor.startupDefault.Content =
             $"Default {direction.ToString().ToLowerInvariant()} device at sign-in";
+        if (direction == Direction.Recording)
+            editor.excludeMute.Content = "Exclude from hotkey and pair muting";
         editor.startupCommunications.Visibility =
             direction == Direction.Recording ? Visibility.Visible : Visibility.Collapsed;
         editor.resetDevice.Click += (_, _) =>

@@ -11,9 +11,15 @@ microphones. A headset shortcut can select both headset endpoints and either
 keep the microphone muted or explicitly unmute it. Keeping the current state
 does not restore the state from before switching away.
 
-The Playback and Recording tabs offer **Exclude from hotkey mute/unmute** for
-devices that should never be muted or unmuted by shortcuts, including the toggle
-mute shortcuts. Excluded devices can still be selected. Hidden devices participate
+Use **Device pairs** for regular output selection and cycling, including next and
+previous playback hotkeys. **Mute if still default** applies only if the
+old paired mic remains the default input and the new output does not share it.
+Use **Select audio devices** for a shortcut with its own routing and mute actions.
+It bypasses **Device pairs**, even when you select only a playback device.
+
+The mute exclusions in **Playback** and **Recording** prevent shortcuts from
+muting or unmuting those devices, including toggle mute shortcuts. The recording
+exclusion also prevents muting through **Device pairs**. Excluded devices can still be selected. Hidden devices participate
 unless excluded. The hotkey editor's **Also change the communications default**
 checkbox initially matches General settings; saving stores that choice for the hotkey.
 

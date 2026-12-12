@@ -39,6 +39,7 @@
         Margin="0,2"
       />
       <CheckBox
+        x:Name="excludeMute"
         Content="Exclude from hotkey mute/unmute"
         IsChecked="{Binding ExcludeFromHotkeyMute}"
         MinHeight="24"
@@ -56,6 +57,7 @@
           VerticalAlignment="Center"
         />
         <TextBox
+          x:Name="customNameInput"
           Text="{Binding CustomName, UpdateSourceTrigger=PropertyChanged}"
           IsEnabled="{Binding IsChecked, ElementName=customName}"
           Margin="0,3,0,5"

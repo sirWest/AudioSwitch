@@ -86,6 +86,21 @@ Right-click the icon for the menu and Settings. With quick switching enabled,
 right-click cycles devices instead; Shift+right-click still opens the menu.
 Scroll over the flyout to adjust volume, or right-click the volume slider to mute.
 
+In **Settings → Device pairs**, choose a recording device for each playback device and
+click **Apply**. Select **Leave unchanged** to remove a pairing. Switching outputs
+in the flyout, cycling by right-click or hotkey, and ordinary CLI selection
+also select the paired input if available. The communications setting applies
+to both devices. Changing inputs never switches outputs.
+
+Check **Mute if still default** beside a paired mic to mute it system-wide
+if it stays the default input after you leave that output. This covers an
+unpaired output, a disconnected mic, or a failed input switch. Two outputs
+that share a mic keep its mute state. Returning to a headset leaves its mic
+muted until you unmute it. The mute exclusion in **Recording** takes priority.
+
+Startup defaults, **Select audio devices** hotkeys, CLI commands with an explicit
+`--role`, and changes made outside AudioSwitch keep their own routing.
+
 Upgrading from an older version? Start the tray app once to import your old
 `Settings.xml`. Your original file is kept, and any existing JSON settings are
 left in place. Settings now live in `%LOCALAPPDATA%/AudioSwitch/settings.json`.

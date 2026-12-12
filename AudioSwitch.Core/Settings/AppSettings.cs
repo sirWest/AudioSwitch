@@ -2,6 +2,13 @@ using AudioSwitch.Core.Audio;
 
 namespace AudioSwitch.Core.Settings;
 
+public sealed record RecordingPair(
+    string RecordingId,
+    string PlaybackName,
+    string RecordingName,
+    bool MuteIfStillDefault = false
+);
+
 public sealed class AppSettings
 {
     // Settings schema version, independent of the application release number.
@@ -40,6 +47,7 @@ public sealed class AppSettings
     public bool ScrollOsd { get; set; } = true;
     public OsdSettings Osd { get; set; } = new();
     public List<DeviceSettings> Devices { get; set; } = [];
+    public Dictionary<string, RecordingPair> RecordingByPlayback { get; set; } = new();
     public List<HotkeySettings> Hotkeys { get; set; } = [];
 
     public DeviceSettings? ForDevice(string id) => Devices.Find(d => d.Id == id);
@@ -49,6 +57,7 @@ public sealed class AppSettings
         var copy = (AppSettings)MemberwiseClone();
         copy.Osd = Osd.Clone();
         copy.Devices = Devices.Select(device => device.Clone()).ToList();
+        copy.RecordingByPlayback = new(RecordingByPlayback);
         copy.Hotkeys = Hotkeys.Select(hotkey => hotkey.Clone()).ToList();
         return copy;
     }
@@ -73,6 +82,15 @@ public sealed class AppSettings
         {
             throw new InvalidDataException("Invalid settings structure.");
         }
+        if (
+            RecordingByPlayback is null
+            || RecordingByPlayback.Any(pair =>
+                string.IsNullOrWhiteSpace(pair.Key)
+                || string.IsNullOrWhiteSpace(pair.Value?.RecordingId)
+                || pair.Key == pair.Value.RecordingId
+            )
+        )
+            throw new InvalidDataException("Invalid device pair.");
         // ReSharper restore ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
 
         if (

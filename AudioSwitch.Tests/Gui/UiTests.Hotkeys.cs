@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows.Automation;
 using AudioSwitch.Core.Settings;
+using AudioSwitch.Settings;
 using Xunit;
 
 namespace AudioSwitch.Tests;
@@ -63,18 +64,18 @@ public sealed partial class UiTests
         {
             AutomationElement? settings = null;
             Wait(
-                () => (settings = Window(process.Id, "AudioSwitch Settings")) is not null,
+                () => (settings = Window(process.Id, nameof(SettingsWindow))) is not null,
                 "Settings did not appear."
             );
-            Select(Find(settings!, ControlType.TabItem, "Hotkeys"));
-            var grid = Find(settings!, ControlType.DataGrid);
+            Select(Named(settings!, nameof(SettingsWindow.hotkeysTab)));
+            var grid = Named(settings!, nameof(SettingsWindow.hotkeyGrid));
             var scroll = (ScrollPattern)grid.GetCurrentPattern(ScrollPattern.Pattern);
             Assert.True(scroll.Current.VerticallyScrollable);
             var row = Find(grid, ControlType.DataItem);
             Select(row);
-            Invoke(Find(settings!, ControlType.Button, "Edit"));
+            Invoke(Named(settings!, nameof(SettingsWindow.editHotkey)));
             AutomationElement? editor = null;
-            AutomationElement? Editor(string title) =>
+            AutomationElement? Editor() =>
                 settings!.FindFirst(
                     TreeScope.Descendants,
                     new AndCondition(
@@ -82,14 +83,18 @@ public sealed partial class UiTests
                             AutomationElement.ControlTypeProperty,
                             ControlType.Window
                         ),
-                        new PropertyCondition(AutomationElement.NameProperty, title)
+                        new PropertyCondition(
+                            AutomationElement.AutomationIdProperty,
+                            nameof(HotkeyEditorWindow)
+                        )
                     )
-                ) ?? Window(process.Id, title);
-            Wait(
-                () => (editor = Editor("Edit hotkey")) is not null,
-                "Hotkey editor did not appear."
+                ) ?? Window(process.Id, nameof(HotkeyEditorWindow));
+            Wait(() => (editor = Editor()) is not null, "Hotkey editor did not appear.");
+            Assert.Equal("Edit hotkey", editor!.Current.Name);
+            var playback = Named(
+                Named(editor!, nameof(HotkeyEditorWindow.playback)),
+                nameof(HotkeyDeviceEditor.deviceChoice)
             );
-            var playback = Find(editor!, ControlType.ComboBox, "Playback device");
             Assert.Contains(
                 "Test headphones (unavailable)",
                 ((SelectionPattern)playback.GetCurrentPattern(SelectionPattern.Pattern))
@@ -97,14 +102,17 @@ public sealed partial class UiTests
                     .Single()
                     .Current.Name
             );
-            var muteAll = Find(editor!, ControlType.CheckBox, "Mute all recording devices");
+            var muteAll = Named(
+                Named(editor!, nameof(HotkeyEditorWindow.recording)),
+                nameof(HotkeyDeviceEditor.others)
+            );
             Assert.Equal(
                 ToggleState.On,
                 ((TogglePattern)muteAll.GetCurrentPattern(TogglePattern.Pattern))
                     .Current
                     .ToggleState
             );
-            var action = Find(editor!, ControlType.ComboBox, "Action");
+            var action = Named(editor!, nameof(HotkeyEditorWindow.action));
             Assert.True(
                 playback.Current.BoundingRectangle.Left > action.Current.BoundingRectangle.Right
             );
@@ -116,7 +124,10 @@ public sealed partial class UiTests
                 "Simple editor did not shrink."
             );
             Choose(action, "Select audio devices");
-            playback = Find(editor!, ControlType.ComboBox, "Playback device");
+            playback = Named(
+                Named(editor!, nameof(HotkeyEditorWindow.playback)),
+                nameof(HotkeyDeviceEditor.deviceChoice)
+            );
             Assert.False(playback.Current.IsOffscreen);
             Wait(
                 () => editor.Current.BoundingRectangle.Width >= pairWidth,
@@ -139,18 +150,25 @@ public sealed partial class UiTests
             Assert.True(
                 editorBounds.Top >= monitor.Work.Top && editorBounds.Bottom <= monitor.Work.Bottom
             );
-            Choose(Find(editor!, ControlType.ComboBox, "On selection"), "Unmute");
-            Invoke(Find(editor!, ControlType.Button, "Save"));
-            Wait(() => Editor("Edit hotkey") is null, "Editor did not close.");
-            Invoke(Find(settings!, ControlType.Button, "Duplicate"));
-            Wait(
-                () => (editor = Editor("Add hotkey")) is not null,
-                "Duplicate editor did not appear."
+            Choose(
+                Named(
+                    Named(editor!, nameof(HotkeyEditorWindow.playback)),
+                    nameof(HotkeyDeviceEditor.muteChoice)
+                ),
+                "Unmute"
             );
-            Invoke(Find(editor!, ControlType.Button, "Save"));
-            Find(editor!, ControlType.Text, "Choose a shortcut.");
-            Invoke(Find(editor!, ControlType.Button, "Cancel"));
-            Invoke(Find(settings!, ControlType.Button, "Save & Close"));
+            Invoke(Named(editor!, nameof(HotkeyEditorWindow.saveButton)));
+            Wait(() => Editor() is null, "Editor did not close.");
+            Invoke(Named(settings!, nameof(SettingsWindow.duplicateHotkey)));
+            Wait(() => (editor = Editor()) is not null, "Duplicate editor did not appear.");
+            Assert.Equal("Add hotkey", editor!.Current.Name);
+            Invoke(Named(editor!, nameof(HotkeyEditorWindow.saveButton)));
+            Assert.Equal(
+                "Choose a shortcut.",
+                Named(editor!, nameof(HotkeyEditorWindow.warning)).Current.Name
+            );
+            Invoke(Named(editor!, nameof(HotkeyEditorWindow.cancelButton)));
+            Invoke(Named(settings!, nameof(SettingsWindow.saveCloseButton)));
             Assert.True(process.WaitForExit(10000));
             var saved = new SettingsStore(config).Load();
             Assert.Equal(16, saved.Hotkeys.Count);

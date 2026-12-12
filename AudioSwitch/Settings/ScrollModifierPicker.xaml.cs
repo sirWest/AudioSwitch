@@ -88,7 +88,7 @@ internal sealed partial class ScrollModifierPicker : Button
             return;
         menu.PlacementTarget = this;
         menu.IsOpen = true;
-        ((MenuItem)menu.Items[0]).Focus();
+        leftMouse.Focus();
         e.Handled = true;
     }
 }

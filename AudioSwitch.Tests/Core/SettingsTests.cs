@@ -16,6 +16,22 @@ public sealed class SettingsTests : IDisposable
     );
     private string FilePath => Path.Combine(directory, "settings.json");
 
+    [Fact]
+    public void DevicePairsSurviveSavingAndCanBeRemovedIndependentlyInADraft()
+    {
+        var store = new SettingsStore(FilePath);
+        var original = store.Load();
+        original.RecordingByPlayback["headset"] = new("mic", "Headset", "Microphone");
+        store.Save(original);
+        var saved = store.Load();
+        Assert.Equal(original.RecordingByPlayback["headset"], saved.RecordingByPlayback["headset"]);
+        var draft = saved.Clone();
+        draft.RecordingByPlayback.Clear();
+        Assert.Single(saved.RecordingByPlayback);
+        store.Save(draft);
+        Assert.Empty(store.Load().RecordingByPlayback);
+    }
+
     [Theory]
     [InlineData("\"Dark\"", "\"LWin, Control\"")]
     [InlineData("2", "0")]

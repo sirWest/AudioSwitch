@@ -22,6 +22,7 @@
       Closed="MenuClosed"
     >
       <MenuItem
+        x:Name="leftMouse"
         Header="Left mouse button"
         Tag="{x:Static settings:ScrollKeys.LeftMouseButton}"
         IsCheckable="True"
@@ -38,6 +39,7 @@
         Unchecked="ModifierChanged"
       />
       <MenuItem
+        x:Name="controlKey"
         Header="Ctrl"
         Tag="{x:Static settings:ScrollKeys.Control}"
         IsCheckable="True"
@@ -70,6 +72,7 @@
         Unchecked="ModifierChanged"
       />
       <MenuItem
+        x:Name="shiftKey"
         Header="Shift"
         Tag="{x:Static settings:ScrollKeys.Shift}"
         IsCheckable="True"

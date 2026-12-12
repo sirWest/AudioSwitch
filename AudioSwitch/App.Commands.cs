@@ -290,15 +290,20 @@ public sealed partial class App
     private void ShowMenu()
     {
         var menu = new ContextMenu();
-        void Item(string name, Action action)
+        MenuItem Item(string name, Action action)
         {
             var item = new MenuItem { Header = name };
             item.Click += (_, _) => RunSafely(action);
             menu.Items.Add(item);
+            return item;
         }
 
-        Item("Playback devices", () => flyout.Open(Direction.Playback));
-        Item("Recording devices", () => flyout.Open(Direction.Recording));
+        Item("Playback devices", () => flyout.Open(Direction.Playback)).Name = nameof(
+            Direction.Playback
+        );
+        Item("Recording devices", () => flyout.Open(Direction.Recording)).Name = nameof(
+            Direction.Recording
+        );
         menu.Items.Add(new Separator());
         Item("Settings", OpenSettings);
         Item(

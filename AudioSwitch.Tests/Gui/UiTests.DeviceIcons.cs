@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Automation;
+using AudioSwitch.Core.Audio;
 using AudioSwitch.Core.Settings;
+using AudioSwitch.Settings;
 using Xunit;
 
 namespace AudioSwitch.Tests;
@@ -42,15 +44,30 @@ public sealed partial class UiTests
         {
             AutomationElement? window = null;
             Wait(
-                () => (window = Window(process.Id, "AudioSwitch Settings")) is not null,
+                () => (window = Window(process.Id, nameof(SettingsWindow))) is not null,
                 "Settings did not open."
             );
             var imported = 0;
-            var lastTab = "Playback";
-            foreach (var direction in new[] { "Playback", "Recording" })
+            var lastTab = nameof(SettingsWindow.playbackTab);
+            var lastDirection = Direction.Playback;
+            foreach (
+                var (direction, tab, list) in new[]
+                {
+                    (
+                        Direction.Playback,
+                        nameof(SettingsWindow.playbackTab),
+                        nameof(SettingsWindow.playbackDevices)
+                    ),
+                    (
+                        Direction.Recording,
+                        nameof(SettingsWindow.recordingTab),
+                        nameof(SettingsWindow.recordingDevices)
+                    ),
+                }
+            )
             {
-                Select(Find(window!, ControlType.TabItem, direction));
-                var rows = Find(window!, ControlType.List)
+                Select(Named(window!, tab));
+                var rows = Named(window!, list)
                     .FindAll(
                         TreeScope.Children,
                         new PropertyCondition(
@@ -60,39 +77,21 @@ public sealed partial class UiTests
                     );
                 if (rows.Count == 0)
                     continue;
-                lastTab = direction;
+                lastTab = tab;
+                lastDirection = direction;
                 Select(rows[0]);
-                Assert.NotNull(
-                    Find(
-                        window!,
-                        ControlType.CheckBox,
-                        $"Default {direction.ToLowerInvariant()} device at sign-in"
-                    )
+                Assert.Equal(
+                    $"Default {direction.ToString().ToLowerInvariant()} device at sign-in",
+                    Named(window!, nameof(DeviceEditor.startupDefault)).Current.Name
                 );
-                if (direction == "Recording")
-                    Assert.NotNull(
-                        Find(
-                            window!,
-                            ControlType.CheckBox,
-                            "Default communications device at sign-in"
-                        )
-                    );
-                var tray = Find(window!, ControlType.CheckBox, "Use device icon in tray");
+                if (direction == Direction.Recording)
+                    Assert.NotNull(Named(window!, nameof(DeviceEditor.startupCommunications)));
+                var tray = Named(window!, nameof(DeviceEditor.tray));
                 var toggle = (TogglePattern)tray.GetCurrentPattern(TogglePattern.Pattern);
-                AutomationElement[] Sliders() =>
-                    window!
-                        .FindAll(
-                            TreeScope.Descendants,
-                            new PropertyCondition(
-                                AutomationElement.ControlTypeProperty,
-                                ControlType.Slider
-                            )
-                        )
-                        .Cast<AutomationElement>()
-                        .ToArray();
-                Assert.All(Sliders(), slider => Assert.True(slider.Current.IsEnabled));
+                var sliders = ColorSliders(window!);
+                Assert.All(sliders, slider => Assert.True(slider.Current.IsEnabled));
                 Assert.All(
-                    Sliders(),
+                    sliders,
                     slider =>
                     {
                         Assert.False(slider.Current.IsOffscreen);
@@ -105,31 +104,21 @@ public sealed partial class UiTests
                 );
                 toggle.Toggle();
                 Wait(
-                    () => Sliders().All(s => !s.Current.IsEnabled),
+                    () => sliders.All(s => !s.Current.IsEnabled),
                     "System icon mode did not disable colors."
                 );
-                var previews = window!
-                    .FindAll(
-                        TreeScope.Descendants,
-                        new PropertyCondition(
-                            AutomationElement.ControlTypeProperty,
-                            ControlType.Image
-                        )
-                    )
-                    .Cast<AutomationElement>()
-                    .Where(i => i.Current.Name.StartsWith("Tray icon "))
-                    .ToArray();
-                Assert.Single(previews);
-                Assert.True(previews[0].Current.IsEnabled);
+                var preview = Named(window!, nameof(DeviceEditor.preview));
+                Assert.StartsWith("Tray icon ", preview.Current.Name);
+                Assert.True(preview.Current.IsEnabled);
                 toggle.Toggle();
                 Wait(
-                    () => Sliders().All(s => s.Current.IsEnabled),
+                    () => sliders.All(s => s.Current.IsEnabled),
                     "Volume mode did not restore colors."
                 );
-                if (direction == "Recording")
+                if (direction == Direction.Recording)
                     toggle.Toggle();
                 var trayStateBeforeImport = toggle.Current.ToggleState;
-                Invoke(Find(window!, ControlType.Button, "Browse..."));
+                Invoke(Named(window!, nameof(DeviceEditor.browseIcon)));
                 AutomationElement? Picker() =>
                     AutomationElement.RootElement.FindFirst(
                         TreeScope.Descendants,
@@ -166,13 +155,13 @@ public sealed partial class UiTests
                 );
                 Wait(() => Picker() is null, "Icon picker did not close.");
                 Wait(
-                    () => Find(window!, ControlType.Button, "Reset icon").Current.IsEnabled,
+                    () => Named(window!, nameof(DeviceEditor.resetIcon)).Current.IsEnabled,
                     "Custom icon was not imported."
                 );
                 Assert.True(tray.Current.IsEnabled);
                 Assert.Equal(trayStateBeforeImport, toggle.Current.ToggleState);
                 Assert.All(
-                    Sliders(),
+                    sliders,
                     slider =>
                         Assert.Equal(
                             trayStateBeforeImport == ToggleState.Off,
@@ -203,7 +192,7 @@ public sealed partial class UiTests
                         Path.Combine(
                             root.FullName,
                             "artifacts",
-                            "device-icon-" + direction.ToLowerInvariant() + ".png"
+                            "device-icon-" + direction.ToString().ToLowerInvariant() + ".png"
                         ),
                     }
                 )
@@ -213,7 +202,7 @@ public sealed partial class UiTests
                     Assert.True(screenshot.WaitForExit(10000));
                     Assert.Equal(0, screenshot.ExitCode);
                 }
-                Invoke(Find(window!, ControlType.Button, "Apply"));
+                Invoke(Named(window!, nameof(SettingsWindow.applyButton)));
                 imported++;
                 Wait(
                     () =>
@@ -226,9 +215,9 @@ public sealed partial class UiTests
                 Assert.Single(Directory.GetFiles(iconDirectory, "*.png"));
             }
             Assert.True(imported > 0, "At least one audio endpoint is needed for this UI test.");
-            Select(Find(window!, ControlType.TabItem, lastTab));
-            Invoke(Find(window!, ControlType.Button, "Reset icon"));
-            Invoke(Find(window!, ControlType.Button, "Apply"));
+            Select(Named(window!, lastTab));
+            Invoke(Named(window!, nameof(DeviceEditor.resetIcon)));
+            Invoke(Named(window!, nameof(SettingsWindow.applyButton)));
             Wait(
                 () =>
                     new SettingsStore(config).Load().Devices.Count(d => d.CustomIcon.Length > 0)
@@ -236,18 +225,13 @@ public sealed partial class UiTests
                 "Reset icon was not saved."
             );
             var beforeCancel = File.ReadAllText(config);
-            var restoredTray = Find(window!, ControlType.CheckBox, "Use device icon in tray");
+            var restoredTray = Named(window!, nameof(DeviceEditor.tray));
             Assert.True(restoredTray.Current.IsEnabled);
             ((TogglePattern)restoredTray.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
-            var enabledSliders = window!
-                .FindAll(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Slider)
-                )
-                .Cast<AutomationElement>();
+            var enabledSliders = ColorSliders(window!);
             Assert.All(enabledSliders, slider => Assert.True(slider.Current.IsEnabled));
-            Invoke(Find(window!, ControlType.Button, "Reset device"));
-            Invoke(Find(window!, ControlType.Button, "Cancel"));
+            Invoke(Named(window!, nameof(DeviceEditor.resetDevice)));
+            Invoke(Named(window!, nameof(SettingsWindow.cancelButton)));
             Assert.True(process.WaitForExit(5000));
             Assert.Equal(beforeCancel, File.ReadAllText(config));
 
@@ -255,27 +239,28 @@ public sealed partial class UiTests
             try
             {
                 Wait(
-                    () => (window = Window(reopened.Id, "AudioSwitch Settings")) is not null,
+                    () => (window = Window(reopened.Id, nameof(SettingsWindow))) is not null,
                     "Settings did not reopen."
                 );
-                Select(Find(window!, ControlType.TabItem, lastTab));
+                Select(Named(window!, lastTab));
                 var saved = new SettingsStore(config).Load();
-                var device = Assert.Single(saved.Devices, d => d.Direction.ToString() == lastTab);
+                var device = Assert.Single(saved.Devices, d => d.Direction == lastDirection);
                 Assert.True(device.UseDeviceIconInTray);
-                Invoke(Find(window!, ControlType.Button, "Reset device"));
+                Invoke(Named(window!, nameof(DeviceEditor.resetDevice)));
                 Assert.Equal(beforeCancel, File.ReadAllText(config));
-                Invoke(Find(window!, ControlType.Button, "Apply"));
+                Invoke(Named(window!, nameof(SettingsWindow.applyButton)));
                 Wait(
                     () => new SettingsStore(config).Load().ForDevice(device.Id) is null,
                     "Apply did not remove the reset device preferences."
                 );
-                var customName = Find(window!, ControlType.CheckBox, "Use custom name");
+                var customName = Named(window!, nameof(DeviceEditor.customName));
                 ((TogglePattern)customName.GetCurrentPattern(TogglePattern.Pattern)).Toggle();
                 (
                     (ValuePattern)
-                        Find(window!, ControlType.Edit).GetCurrentPattern(ValuePattern.Pattern)
+                        Named(window!, nameof(DeviceEditor.customNameInput))
+                            .GetCurrentPattern(ValuePattern.Pattern)
                 ).SetValue("Saved with main buttons");
-                Invoke(Find(window!, ControlType.Button, "Save & Close"));
+                Invoke(Named(window!, nameof(SettingsWindow.saveCloseButton)));
                 Assert.True(reopened.WaitForExit(5000));
                 Assert.Equal(
                     "Saved with main buttons",

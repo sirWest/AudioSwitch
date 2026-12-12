@@ -184,6 +184,8 @@ internal sealed partial class SettingsWindow
             return;
         foreach (var commit in commitEditors)
             commit();
+        if (ReferenceEquals(tabs.SelectedItem, pairsTab))
+            RefreshPairs();
         if (ReferenceEquals(tabs.SelectedItem, hotkeysTab))
             hotkeyGrid.Items.Refresh();
         if (ReferenceEquals(tabs.SelectedItem, osdTab))

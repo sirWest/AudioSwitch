@@ -4,6 +4,7 @@
   xmlns:local="clr-namespace:AudioSwitch.Settings"
   x:Class="AudioSwitch.Settings.HotkeyEditorWindow"
   x:ClassModifier="internal"
+  AutomationProperties.AutomationId="HotkeyEditorWindow"
   SizeToContent="Height"
   ResizeMode="NoResize"
   WindowStartupLocation="CenterOwner"
@@ -27,6 +28,7 @@
       />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
         <Button
+          x:Name="cancelButton"
           Click="CancelClick"
           Content="Cancel"
           IsCancel="True"
@@ -36,6 +38,7 @@
           HorizontalAlignment="Left"
         />
         <Button
+          x:Name="saveButton"
           Click="SaveClick"
           Content="Save"
           MinWidth="78"

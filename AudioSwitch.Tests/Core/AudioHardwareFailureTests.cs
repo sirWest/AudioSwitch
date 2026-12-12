@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using AudioSwitch.Core.Audio;
 using AudioSwitch.Core.CoreAudio;
+using AudioSwitch.Core.Settings;
 using Xunit;
 
 namespace AudioSwitch.Tests;
@@ -244,6 +245,176 @@ public sealed class AudioHardwareFailureTests
         Assert.Equal("old", Assert.Single(audio.List(Direction.Playback), d => d.Multimedia).Id);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CyclingFollowsOnlyTheSelectedOutputsPair(bool communications)
+    {
+        var native = new TestEnumerator { DefaultResult = 0 };
+        native.Devices.AddRange([
+            new("a"),
+            new("b"),
+            new("mic-a", DataFlow.Capture),
+            new("mic-b", DataFlow.Capture),
+        ]);
+        native.Defaults[(DataFlow.Render, Role.Multimedia)] = "a";
+        native.Defaults[(DataFlow.Capture, Role.Multimedia)] = "mic-a";
+        var settings = new AppSettings { AlsoCommunications = communications };
+        settings.RecordingByPlayback["b"] = new("mic-b", "B", "Mic B");
+        using var audio = new AudioService(
+            new MMDeviceEnumerator(native),
+            (id, role) =>
+            {
+                var flow = id.StartsWith("mic-", StringComparison.Ordinal)
+                    ? DataFlow.Capture
+                    : DataFlow.Render;
+                native.Defaults[(flow, (Role)role)] = id;
+                return 0;
+            }
+        );
+        Assert.Equal("b", audio.Cycle(Direction.Playback, false, settings).Id);
+        Assert.Equal("mic-b", audio.DefaultId(Direction.Recording));
+        Assert.Equal(
+            communications ? "mic-b" : null,
+            audio.DefaultId(Direction.Recording, AudioRole.Communications)
+        );
+        Assert.Equal("a", audio.Cycle(Direction.Playback, true, settings).Id);
+        Assert.Equal("mic-b", audio.DefaultId(Direction.Recording));
+        audio.Cycle(Direction.Recording, false, settings);
+        Assert.Equal("a", audio.DefaultId(Direction.Playback));
+        Assert.Equal("mic-a", audio.DefaultId(Direction.Recording));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("missing", true)]
+    [InlineData("mic-rejected", true)]
+    [InlineData("mic-b", false)]
+    [InlineData("mic-a", false)]
+    [InlineData(null, false, false)]
+    [InlineData(null, false, true, true)]
+    [InlineData(null, false, true, false, "mic-b")]
+    public void MuteOnLeavingOnlyAffectsTheOutgoingMicIfItRemainsDefault(
+        string? target,
+        bool shouldMute,
+        bool enabled = true,
+        bool excluded = false,
+        string initialInput = "mic-a"
+    )
+    {
+        var native = new TestEnumerator { DefaultResult = 0 };
+        var mic = new TestDevice("mic-a", DataFlow.Capture) { ActivateResult = 0 };
+        var other = new TestDevice("mic-b", DataFlow.Capture) { ActivateResult = 0 };
+        native.Devices.AddRange([
+            new("a"),
+            new("b"),
+            mic,
+            other,
+            new("mic-rejected", DataFlow.Capture),
+        ]);
+        native.Defaults[(DataFlow.Render, Role.Multimedia)] = "a";
+        native.Defaults[(DataFlow.Capture, Role.Multimedia)] = initialInput;
+        var settings = new AppSettings();
+        settings.RecordingByPlayback["a"] = new("mic-a", "A", "Mic A", enabled);
+        if (target is not null)
+            settings.RecordingByPlayback["b"] = new(target, "B", "Next mic");
+        settings.Devices.Add(
+            new()
+            {
+                Id = "mic-a",
+                Direction = Direction.Recording,
+                ExcludeFromHotkeyMute = excluded,
+            }
+        );
+        using var audio = new AudioService(
+            new MMDeviceEnumerator(native),
+            (id, role) =>
+            {
+                if (id == "mic-rejected")
+                    return Fail;
+                var flow = id is "a" or "b" ? DataFlow.Render : DataFlow.Capture;
+                native.Defaults[(flow, (Role)role)] = id;
+                return 0;
+            }
+        );
+        Assert.Equal("b", audio.Cycle(Direction.Playback, false, settings).Id);
+        Assert.Equal(
+            target == "mic-b" ? target : initialInput,
+            audio.DefaultId(Direction.Recording)
+        );
+        Assert.Equal(shouldMute, audio.State("mic-a").Muted);
+        Assert.False(audio.State("mic-b").Muted);
+        audio.Cycle(Direction.Playback, true, settings);
+        Assert.Equal(shouldMute, audio.State("mic-a").Muted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MuteDependsOnActualPlaybackChangeEvenWhenARoleFails(bool multimediaChanged)
+    {
+        var native = new TestEnumerator { DefaultResult = 0 };
+        var mic = new TestDevice("mic", DataFlow.Capture) { ActivateResult = 0 };
+        native.Devices.AddRange([new("a"), new("b"), mic]);
+        native.Defaults[(DataFlow.Render, Role.Multimedia)] = "a";
+        native.Defaults[(DataFlow.Capture, Role.Multimedia)] = "mic";
+        var settings = new AppSettings();
+        settings.RecordingByPlayback["a"] = new("mic", "A", "Mic", true);
+        using var audio = new AudioService(
+            new MMDeviceEnumerator(native),
+            (id, role) =>
+            {
+                if (!multimediaChanged || role == AudioRole.Communications)
+                    return Fail;
+                native.Defaults[(DataFlow.Render, (Role)role)] = id;
+                return 0;
+            }
+        );
+        audio.Select(audio.Resolve(Direction.Playback, "a", settings), settings);
+        Assert.False(audio.State("mic").Muted);
+        settings.AlsoCommunications = true;
+        Assert.Throws<AudioOperationException>(() =>
+            audio.Cycle(Direction.Playback, false, settings)
+        );
+        Assert.Equal(multimediaChanged, audio.State("mic").Muted);
+    }
+
+    [Theory]
+    [InlineData("missing", false, 1)]
+    [InlineData("another-output", false, 1)]
+    [InlineData("mic", false, 2)]
+    [InlineData("mic", true, 1)]
+    public void PairFailuresDoNotReplayOrOverridePlayback(
+        string target,
+        bool failPlayback,
+        int expectedWrites
+    )
+    {
+        var native = new TestEnumerator { DefaultResult = 0 };
+        native.Devices.AddRange([new("out"), new("another-output"), new("mic", DataFlow.Capture)]);
+        var settings = new AppSettings();
+        settings.RecordingByPlayback["out"] = new(target, "Output", "Microphone");
+        var writes = 0;
+        using var audio = new AudioService(
+            new MMDeviceEnumerator(native),
+            (id, role) =>
+            {
+                writes++;
+                if (failPlayback || id != "out")
+                    return Fail;
+                native.Defaults[(DataFlow.Render, (Role)role)] = id;
+                return 0;
+            }
+        );
+        var output = audio.Resolve(Direction.Playback, "out", settings);
+        if (failPlayback)
+            Assert.Throws<AudioOperationException>(() => audio.Select(output, settings));
+        else
+            audio.Select(output, settings);
+        Assert.Equal(expectedWrites, writes);
+        Assert.Equal(failPlayback ? null : "out", audio.DefaultId(Direction.Playback));
+    }
+
     [Fact]
     public void PartialRoleSwitchRetainsActualRoles()
     {
@@ -325,8 +496,11 @@ public sealed class AudioHardwareFailureTests
         }
     }
 
-    private sealed class TestDevice(string id) : IMMDevice, IPropertyStore
+    private sealed class TestDevice(string id, DataFlow flow = DataFlow.Render)
+        : IMMDevice,
+            IPropertyStore
     {
+        internal DataFlow Flow => flow;
         internal int PropertyResult;
         internal int IconResult;
         internal int StateResult;
@@ -395,6 +569,7 @@ public sealed class AudioHardwareFailureTests
     private sealed class TestEnumerator : IMMDeviceEnumerator, IMMDeviceCollection
     {
         internal readonly List<TestDevice> Devices = [];
+        private TestDevice[] enumerated = [];
         internal int DefaultResult = Removed;
         internal int FailedIndex = -1;
         internal IMMNotificationClient? Callback;
@@ -406,6 +581,7 @@ public sealed class AudioHardwareFailureTests
             out IMMDeviceCollection devices
         )
         {
+            enumerated = Devices.Where(d => d.Flow == flow).ToArray();
             devices = this;
             return 0;
         }
@@ -444,13 +620,13 @@ public sealed class AudioHardwareFailureTests
 
         public int GetCount(out uint count)
         {
-            count = (uint)Devices.Count;
+            count = (uint)enumerated.Length;
             return 0;
         }
 
         public int Item(uint index, out IMMDevice device)
         {
-            device = Devices[(int)index];
+            device = enumerated[index];
             return index == FailedIndex ? Fail : 0;
         }
     }

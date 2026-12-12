@@ -239,6 +239,69 @@ public sealed class AudioService : IDisposable
 
     public void Select(AudioDevice device, AppSettings settings)
     {
+        var previous = DefaultId(device.Direction);
+        if (device.Direction != Direction.Playback || settings.RecordingByPlayback.Count == 0)
+        {
+            SelectEndpoint(device, settings.AlsoCommunications, previous);
+            return;
+        }
+
+        var next = settings.RecordingByPlayback.GetValueOrDefault(device.Id);
+        var leaving =
+            previous is not null && previous != device.Id
+                ? settings.RecordingByPlayback.GetValueOrDefault(previous)
+                : null;
+        var micToMute =
+            leaving is { MuteIfStillDefault: true }
+            && leaving.RecordingId != next?.RecordingId
+            && settings.ForDevice(leaving.RecordingId)?.ExcludeFromHotkeyMute != true
+            && DefaultId(Direction.Recording) == leaving.RecordingId
+                ? leaving.RecordingId
+                : null;
+
+        void MuteIfStillDefault()
+        {
+            if (
+                micToMute is not null
+                && DefaultId(Direction.Playback) == device.Id
+                && DefaultId(Direction.Recording) == micToMute
+                && !SetMute(micToMute, true).Muted
+            )
+                throw new AudioUnavailableException(
+                    "Windows did not confirm the previous microphone was muted."
+                );
+        }
+
+        try
+        {
+            SelectEndpoint(device, settings.AlsoCommunications, previous);
+            if (next is not null)
+                SelectPairedRecording(next, settings.AlsoCommunications);
+        }
+        finally
+        {
+            // Windows can change multimedia even if the communications write fails.
+            MuteIfStillDefault();
+        }
+    }
+
+    private void SelectPairedRecording(RecordingPair pair, bool alsoCommunications)
+    {
+        // Only follow an active capture endpoint. A stale pair must never redirect playback.
+        try
+        {
+            var recording = List(Direction.Recording).FirstOrDefault(d => d.Id == pair.RecordingId);
+            if (recording is not null)
+                SelectEndpoint(recording, alsoCommunications, DefaultId(Direction.Recording));
+        }
+        catch (Exception ex) when (AudioOperationException.IsDeviceFailure(ex))
+        {
+            AudioDiagnostics.Log.Failure("select paired recording device", ex, pair.RecordingId);
+        }
+    }
+
+    private void SelectEndpoint(AudioDevice device, bool alsoCommunications, string? previous)
+    {
         using var endpoint = enumerator.GetDevice(device.Id);
         if (endpoint.State != DeviceState.Active)
         {
@@ -246,13 +309,13 @@ public sealed class AudioService : IDisposable
         }
 
         var roles = new List<AudioRole>();
-        if (DefaultId(device.Direction) != device.Id)
+        if (previous != device.Id)
         {
             roles.Add(AudioRole.Multimedia);
         }
 
         if (
-            settings.AlsoCommunications
+            alsoCommunications
             && DefaultId(device.Direction, AudioRole.Communications) != device.Id
         )
         {

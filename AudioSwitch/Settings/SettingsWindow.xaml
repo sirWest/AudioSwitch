@@ -4,6 +4,7 @@
   xmlns:local="clr-namespace:AudioSwitch.Settings"
   x:Class="AudioSwitch.Settings.SettingsWindow"
   x:ClassModifier="internal"
+  AutomationProperties.AutomationId="SettingsWindow"
   Title="AudioSwitch Settings"
   Width="640"
   ResizeMode="NoResize"
@@ -14,6 +15,7 @@
   Closed="WindowClosed"
 >
   <Window.Resources>
+    <BooleanToVisibilityConverter x:Key="BooleanVisibility" />
     <DataTemplate x:Key="SettingsDeviceRow">
       <DockPanel>
         <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,0,6,0" />
@@ -25,6 +27,7 @@
     <DockPanel DockPanel.Dock="Bottom" Height="48" Margin="0,4,0,0" VerticalAlignment="Center">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
         <Button
+          x:Name="applyButton"
           Content="Apply"
           Click="ApplyClick"
           MinWidth="78"
@@ -33,6 +36,7 @@
           HorizontalAlignment="Left"
         />
         <Button
+          x:Name="saveCloseButton"
           Content="Save &amp; Close"
           Click="SaveCloseClick"
           MinWidth="78"
@@ -41,6 +45,7 @@
           HorizontalAlignment="Left"
         />
         <Button
+          x:Name="cancelButton"
           Content="Cancel"
           Click="CancelClick"
           MinWidth="78"
@@ -71,7 +76,7 @@
       />
     </DockPanel>
     <TabControl x:Name="tabs" SelectionChanged="TabsSelectionChanged">
-      <TabItem Header="General">
+      <TabItem Header="General" x:Name="generalTab">
         <Border Margin="12">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
@@ -158,6 +163,7 @@
               />
               <TextBlock Text="Mouse-wheel volume control" FontWeight="SemiBold" Margin="0,8,0,4" />
               <CheckBox
+                x:Name="volumeScroll"
                 Content="Enable global volume scrolling"
                 IsChecked="{Binding VolumeScroll}"
                 MinHeight="24"
@@ -169,7 +175,7 @@
           </ScrollViewer>
         </Border>
       </TabItem>
-      <TabItem Header="Playback">
+      <TabItem Header="Playback" x:Name="playbackTab">
         <Border Margin="12">
           <Grid>
             <Grid.ColumnDefinitions>
@@ -194,7 +200,7 @@
           </Grid>
         </Border>
       </TabItem>
-      <TabItem Header="Recording">
+      <TabItem Header="Recording" x:Name="recordingTab">
         <Border Margin="12">
           <Grid>
             <Grid.ColumnDefinitions>
@@ -218,6 +224,181 @@
             </ScrollViewer>
           </Grid>
         </Border>
+      </TabItem>
+      <TabItem Header="Device pairs" x:Name="pairsTab">
+        <Grid Margin="12">
+          <Grid.Resources>
+            <DataTemplate x:Key="PairHelp">
+              <StackPanel MaxWidth="320">
+                <TextBlock
+                  x:Name="pairHelpTitle"
+                  FontWeight="SemiBold"
+                  Text="How device pairs work"
+                />
+                <TextBlock
+                  Margin="0,6,0,0"
+                  TextWrapping="Wrap"
+                  Text="Select a recording device to use whenever you switch to that output. Choose “Leave unchanged” to keep the current input."
+                />
+                <TextBlock
+                  Margin="0,8,0,0"
+                  TextWrapping="Wrap"
+                  Text="Check “Mute if still default” to mute the mic for all apps when you switch away and the next output has no pair or its mic can’t be selected."
+                />
+                <TextBlock
+                  Margin="0,8,0,0"
+                  TextWrapping="Wrap"
+                  Text="Outputs that share a mic keep its mute state. Switching back won’t unmute it. To unmute automatically, set up a “Select audio devices” hotkey."
+                />
+              </StackPanel>
+            </DataTemplate>
+          </Grid.Resources>
+          <DataGrid
+            x:Name="pairRows"
+            AutomationProperties.Name="Device pairs"
+            AutoGenerateColumns="False"
+            CanUserAddRows="False"
+            CanUserDeleteRows="False"
+            CanUserResizeRows="False"
+            CanUserResizeColumns="False"
+            CanUserReorderColumns="False"
+            CanUserSortColumns="False"
+            IsReadOnly="True"
+            SelectionMode="Single"
+            HeadersVisibility="Column"
+            ColumnHeaderHeight="36"
+            RowHeight="40"
+            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+            ScrollViewer.VerticalScrollBarVisibility="Auto"
+          >
+            <DataGrid.Columns>
+              <DataGridTemplateColumn Header="Playback device" Width="*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <TextBlock
+                      Margin="8,0"
+                      VerticalAlignment="Center"
+                      TextTrimming="CharacterEllipsis"
+                      Text="{Binding Playback.Label}"
+                      ToolTip="{Binding Playback.ToolTip}"
+                    />
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Header="Recording device" Width="1.15*">
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <ComboBox
+                      Margin="4,0"
+                      VerticalAlignment="Center"
+                      HorizontalAlignment="Stretch"
+                      AutomationProperties.AutomationId="{Binding Playback.Id, StringFormat=pairInput-{0}}"
+                      AutomationProperties.Name="{Binding Playback.Label, StringFormat=Recording device for {0}}"
+                      ItemsSource="{Binding Choices}"
+                      IsSynchronizedWithCurrentItem="False"
+                      SelectedItem="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      ToolTip="{Binding SelectedItem.ToolTip, RelativeSource={RelativeSource Self}}"
+                    >
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                      <ComboBox.ItemContainerStyle>
+                        <Style TargetType="ComboBoxItem">
+                          <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                          <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+                        </Style>
+                      </ComboBox.ItemContainerStyle>
+                    </ComboBox>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+              <DataGridTemplateColumn Width="Auto">
+                <DataGridTemplateColumn.Header>
+                  <StackPanel Orientation="Horizontal" Margin="4,0">
+                    <TextBlock Text="Mute if still default" VerticalAlignment="Center" />
+                    <Button
+                      x:Name="pairInfo"
+                      Click="PairInfoClick"
+                      PreviewKeyDown="PairInfoKeyDown"
+                      AutomationProperties.Name="How device pairs work"
+                      FontFamily="Segoe MDL2 Assets"
+                      FontSize="16"
+                      Content="&#xE946;"
+                      Margin="4,0,0,0"
+                      Padding="4"
+                      MinWidth="26"
+                      MinHeight="26"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      ToolTipService.ShowDuration="30000"
+                    >
+                      <Button.ToolTip>
+                        <ToolTip
+                          Content="Device pairs"
+                          ContentTemplate="{StaticResource PairHelp}"
+                          MaxWidth="360"
+                          Padding="12"
+                          FontFamily="Segoe UI"
+                          FontSize="13"
+                        />
+                      </Button.ToolTip>
+                    </Button>
+                  </StackPanel>
+                </DataGridTemplateColumn.Header>
+                <DataGridTemplateColumn.CellTemplate>
+                  <DataTemplate>
+                    <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
+                      <CheckBox
+                        MinWidth="0"
+                        Padding="0"
+                        AutomationProperties.AutomationId="{Binding Playback.Id, StringFormat=pairMute-{0}}"
+                        AutomationProperties.Name="{Binding Playback.Label, StringFormat=Mute when switching away from {0}}"
+                        IsEnabled="{Binding CanMute, FallbackValue=False}"
+                        IsChecked="{Binding MuteIfStillDefault, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        ToolTip="Mute this mic when switching away if it remains the default input and the next output doesn’t share it."
+                        Visibility="{Binding ShowMute, Converter={StaticResource BooleanVisibility}}"
+                      />
+                      <TextBlock
+                        Text="Excluded"
+                        Visibility="{Binding Excluded, Converter={StaticResource BooleanVisibility}}"
+                        ToolTip="This mic is excluded from muting in Recording settings."
+                      />
+                    </Grid>
+                  </DataTemplate>
+                </DataGridTemplateColumn.CellTemplate>
+              </DataGridTemplateColumn>
+            </DataGrid.Columns>
+          </DataGrid>
+          <Popup
+            x:Name="pairHelpPopup"
+            Closed="PairHelpClosed"
+            Placement="Bottom"
+            StaysOpen="False"
+            AllowsTransparency="True"
+          >
+            <Border
+              Background="{DynamicResource ApplicationBackgroundBrush}"
+              BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="6"
+              Padding="12"
+            >
+              <ContentControl
+                Content="Device pairs"
+                ContentTemplate="{StaticResource PairHelp}"
+                Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+              />
+            </Border>
+          </Popup>
+          <TextBlock
+            x:Name="emptyPairs"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Text="No playback devices available."
+          />
+        </Grid>
       </TabItem>
       <TabItem Header="Hotkeys" x:Name="hotkeysTab">
         <Border Margin="12">
@@ -376,6 +557,7 @@
                 />
                 <WrapPanel>
                   <Button
+                    x:Name="volumePreview"
                     Content="Volume preview"
                     Click="VolumePreviewClick"
                     MinWidth="78"
@@ -384,6 +566,7 @@
                     HorizontalAlignment="Left"
                   />
                   <Button
+                    x:Name="mutePreview"
                     Content="Mute preview"
                     Click="MutePreviewClick"
                     MinWidth="78"
@@ -392,6 +575,7 @@
                     HorizontalAlignment="Left"
                   />
                   <Button
+                    x:Name="devicePreview"
                     Content="Device preview"
                     Click="DevicePreviewClick"
                     MinWidth="78"
@@ -413,7 +597,7 @@
           </ScrollViewer>
         </Border>
       </TabItem>
-      <TabItem Header="About">
+      <TabItem Header="About" x:Name="aboutTab">
         <Border Margin="12">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="12,16,12,12">
