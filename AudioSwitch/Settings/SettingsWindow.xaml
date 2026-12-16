@@ -76,6 +76,30 @@
       />
     </DockPanel>
     <TabControl x:Name="tabs" SelectionChanged="TabsSelectionChanged">
+      <TabControl.ItemContainerStyle>
+        <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+          <Style.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter Property="HeaderTemplate">
+                <Setter.Value>
+                  <DataTemplate>
+                    <Grid>
+                      <TextBlock Text="{Binding}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                      <Border
+                        Height="3"
+                        Margin="0,0,0,-4"
+                        VerticalAlignment="Bottom"
+                        CornerRadius="1.5"
+                        Background="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                      />
+                    </Grid>
+                  </DataTemplate>
+                </Setter.Value>
+              </Setter>
+            </Trigger>
+          </Style.Triggers>
+        </Style>
+      </TabControl.ItemContainerStyle>
       <TabItem Header="General" x:Name="generalTab">
         <Border Margin="12">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
