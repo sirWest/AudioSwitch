@@ -13,6 +13,75 @@ namespace AudioSwitch.Tests;
 
 public sealed partial class UiTests
 {
+    private static Process StartSettingsEditor(string config)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AudioSwitch.sln")))
+            root = root.Parent;
+        Assert.NotNull(root);
+        var output = new DirectoryInfo(AppContext.BaseDirectory);
+        var exe = Path.Combine(
+            root.FullName,
+            "AudioSwitch",
+            "bin",
+            output.Parent!.Name,
+            output.Name,
+            "AudioSwitch.exe"
+        );
+        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        foreach (var argument in new[] { "--settings", "--exit-with-settings", "--config", config })
+            start.ArgumentList.Add(argument);
+        return Process.Start(start)!;
+    }
+
+    [UiFact]
+    public void AutomaticUpdatesRequireChecksAndAboutShowsEmbeddedNotes()
+    {
+        var temp = Directory.CreateTempSubdirectory("AudioSwitch.Updates");
+        var config = Path.Combine(temp.FullName, "settings.json");
+        new SettingsStore(config).Save(new AppSettings { CheckForUpdates = false });
+        using var process = StartSettingsEditor(config);
+        try
+        {
+            AutomationElement? window = null;
+            Wait(
+                () => (window = Window(process.Id, nameof(SettingsWindow))) is not null,
+                "Settings did not open."
+            );
+            var checks = (TogglePattern)
+                Named(window!, nameof(SettingsWindow.checkForUpdates))
+                    .GetCurrentPattern(TogglePattern.Pattern);
+            var automatic = Find(window!, ControlType.CheckBox, "Update automatically");
+            var toggle = (TogglePattern)automatic.GetCurrentPattern(TogglePattern.Pattern);
+            Assert.False(automatic.Current.IsEnabled);
+            Assert.Equal(ToggleState.Off, toggle.Current.ToggleState);
+            checks.Toggle();
+            Wait(() => automatic.Current.IsEnabled, "Update automatically stayed disabled.");
+            toggle.Toggle();
+            checks.Toggle();
+            Wait(() => !automatic.Current.IsEnabled, "Update automatically stayed enabled.");
+            Select(Named(window!, nameof(SettingsWindow.aboutTab)));
+            using var notes = new StreamReader(
+                typeof(App).Assembly.GetManifestResourceStream("AudioSwitch.CHANGELOG.txt")!
+            );
+            Assert.Equal(
+                notes.ReadToEnd().Trim(),
+                Named(window!, nameof(SettingsWindow.releaseNotes)).Current.Name
+            );
+            Invoke(Named(window!, nameof(SettingsWindow.saveCloseButton)));
+            Assert.True(process.WaitForExit(5000));
+            var saved = new SettingsStore(config).Load();
+            Assert.False(saved.CheckForUpdates);
+            Assert.True(saved.UpdateAutomatically);
+        }
+        finally
+        {
+            if (!process.HasExited)
+                process.Kill();
+            temp.Delete(true);
+        }
+    }
+
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
 

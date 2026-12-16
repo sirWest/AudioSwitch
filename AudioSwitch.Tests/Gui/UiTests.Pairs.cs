@@ -10,27 +10,6 @@ namespace AudioSwitch.Tests;
 
 public sealed partial class UiTests
 {
-    private static Process StartPairEditor(string config)
-    {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "AudioSwitch.sln")))
-            root = root.Parent;
-        Assert.NotNull(root);
-        var output = new DirectoryInfo(AppContext.BaseDirectory);
-        var exe = Path.Combine(
-            root.FullName,
-            "AudioSwitch",
-            "bin",
-            output.Parent!.Name,
-            output.Name,
-            "AudioSwitch.exe"
-        );
-        var start = new ProcessStartInfo(exe) { UseShellExecute = false };
-        foreach (var argument in new[] { "--settings", "--exit-with-settings", "--config", config })
-            start.ArgumentList.Add(argument);
-        return Process.Start(start)!;
-    }
-
     [UiFact]
     public void ActivePairMuteSurvivesSavingAndReopening()
     {
@@ -67,7 +46,7 @@ public sealed partial class UiTests
         {
             for (var pass = 0; pass < 2; pass++)
             {
-                using var process = StartPairEditor(config);
+                using var process = StartSettingsEditor(config);
                 try
                 {
                     AutomationElement? window = null;
@@ -157,7 +136,7 @@ public sealed partial class UiTests
         seed.RecordingByPlayback["test-a"] = new("mic-a", "Test A", "Mic A", true);
         seed.RecordingByPlayback["test-b"] = new("mic-b", "Test B", "Mic B");
         new SettingsStore(config).Save(seed);
-        using var process = StartPairEditor(config);
+        using var process = StartSettingsEditor(config);
         try
         {
             AutomationElement? window = null;

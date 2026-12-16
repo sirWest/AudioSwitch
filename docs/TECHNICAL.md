@@ -192,6 +192,20 @@ This uses an undocumented Windows preference; failures are logged, and ordinary
 launches do not override subsequent user choices. Windows 10 is unchanged.
 The donation link on the finish page is optional and unchecked by default.
 
+Automatic installation is opt-in. The registered installation's default profile
+checks GitHub at startup and every 24 hours. Upload the generated installer
+without renaming it and use a numeric release tag matching the version (an
+optional leading `v` is accepted). The app checks the asset URL, size and
+GitHub SHA-256 digest before running setup from a unique directory under
+`%TEMP%`. Missing or invalid installers fall back to the release link.
+
+In automatic mode, setup leaves startup and tray preferences alone. It asks all
+installed tray profiles in the session to shut down and waits up to 15 seconds
+for their handles to close. An open settings editor prevents installation.
+Setup restarts the default profile, which checks its running version before
+showing a success notification. The notification opens About, where the build
+embeds the current release's [plain-text notes](../CHANGELOG.txt).
+
 The only release version to edit is `<Version>` in `Directory.Build.props`.
 The SDK derives the assembly, file, and informational versions from it. The build
 stamps a generated copy of `AudioSwitch/app.manifest` with the assembly version;

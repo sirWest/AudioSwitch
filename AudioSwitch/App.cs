@@ -77,7 +77,32 @@ public sealed partial class App : Application
             app.Report(e.Exception);
             e.Handled = true;
         };
-        return app.Run();
+        app.installed = ReleaseInstaller.IsInstalled();
+        if (!app.installed)
+            return app.Run();
+
+        // Setup waits for the last installed profile to release its handle.
+        using var running = new Mutex(false, @"Local\AudioSwitch.Installed");
+        using var stop = new EventWaitHandle(
+            false,
+            EventResetMode.ManualReset,
+            @"Local\AudioSwitch.StopForUpdate"
+        );
+        var wait = ThreadPool.RegisterWaitForSingleObject(
+            stop,
+            (_, _) => app.Dispatcher.BeginInvoke(() => app.Shutdown()),
+            null,
+            Timeout.Infinite,
+            true
+        );
+        try
+        {
+            return app.Run();
+        }
+        finally
+        {
+            wait.Unregister(null);
+        }
     }
 
     private async void Start(string[] args)
@@ -119,7 +144,7 @@ public sealed partial class App : Application
             shortcuts = new(tray, Dispatcher);
             flyout = new(this);
             SubscribeTrayEvents();
-            ConfigureUpdateChecks();
+            ConfigureUpdateChecks(skipInitial: args.Contains("--update-failed"));
             try
             {
                 shortcuts.Apply(Settings);
@@ -164,6 +189,7 @@ public sealed partial class App : Application
             {
                 tray.Notify(notice);
             }
+            _ = AfterSetupAsync(args);
         }
         catch (Exception ex)
         {

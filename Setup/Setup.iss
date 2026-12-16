@@ -50,12 +50,12 @@ Name: "{group}\Uninstall"; Filename: "{uninstallexe}"
 
 [Registry]
 ; Match the application's General settings instead of creating a second startup mechanism.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AudioSwitch"; ValueData: """{app}\AudioSwitch.exe"" --startup"; Flags: uninsdeletevalue; Tasks: startupicon
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "AudioSwitch"; Flags: deletevalue; Tasks: not startupicon
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "AudioSwitch"; ValueData: """{app}\AudioSwitch.exe"" --startup"; Flags: uninsdeletevalue; Tasks: startupicon; Check: not IsAutomatic
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "AudioSwitch"; Flags: deletevalue; Tasks: not startupicon; Check: not IsAutomatic
 
 [InstallDelete]
 ; Replace the legacy startup shortcut with the shared Run entry.
-Type: files; Name: "{userstartup}\AudioSwitch.lnk"
+Type: files; Name: "{userstartup}\AudioSwitch.lnk"; Check: not IsAutomatic
 
 [Run]
 Filename: "{app}\AudioSwitch.exe"; Parameters: "{code:AudioSwitchParameters}"; Description: "Run AudioSwitch"; Flags: runasoriginaluser postinstall nowait skipifsilent; AfterInstall: MarkAudioSwitchLaunched
@@ -63,7 +63,67 @@ Filename: "https://www.paypal.com/donate/?hosted_button_id=2KV5RQBSB8Z9A"; Descr
 
 [Code]
 var
-  AudioSwitchLaunched: Boolean;
+  AudioSwitchLaunched, RestartPending: Boolean;
+
+function IsAutomatic: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:AUTOUPDATE|}') <> '');
+end;
+
+function OpenEvent(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SetEvent(Event: THandle): Boolean;
+  external 'SetEvent@kernel32.dll stdcall';
+function ResetEvent(Event: THandle): Boolean;
+  external 'ResetEvent@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function StopInstalledProfiles: Boolean;
+var
+  Signal: THandle;
+  I: Integer;
+begin
+  Result := False;
+  CreateMutex('Local\AudioSwitch.Updating');
+  if CheckForMutexes('Local\AudioSwitch.Editing') then Exit;
+  Signal := OpenEvent(2, False, 'Local\AudioSwitch.StopForUpdate');
+  if Signal = 0 then Exit;
+  try
+    if not SetEvent(Signal) then Exit;
+    RestartPending := True;
+    for I := 1 to 150 do
+    begin
+      if not CheckForMutexes('Local\AudioSwitch.Installed') then
+      begin
+        Result := True;
+        Exit;
+      end;
+      Sleep(100);
+    end;
+  finally
+    ResetEvent(Signal);
+    CloseHandle(Signal);
+  end;
+end;
+
+procedure RestartAudioSwitch(Status: String);
+var
+  ResultCode: Integer;
+  Dir: String;
+begin
+  Dir := ExpandConstant('{param:DIR|}');
+  RestartPending := False;
+  if not Exec(AddBackslash(Dir) + 'AudioSwitch.exe',
+    Status + ' {#ApplicationFileVersion} ' + ExpandConstant('{param:AUTOUPDATE|}'),
+    Dir, SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    Log('Could not restart AudioSwitch.');
+end;
+
+procedure DeinitializeSetup();
+begin
+  if RestartPending then RestartAudioSwitch('--update-failed');
+end;
 
 function AudioSwitchParameters(Param: String): String;
 begin
@@ -81,6 +141,11 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
+  if IsAutomatic then
+  begin
+    if CurStep = ssDone then RestartAudioSwitch('--updated');
+    Exit;
+  end;
   { Run after the optional launch entries, including during silent setup. }
   if (CurStep = ssDone) and not AudioSwitchLaunched and
     WizardIsTaskSelected('showtrayicon') then
@@ -120,6 +185,11 @@ begin
   { Modern .NET is registered in the 32-bit view, even for the x64 runtime.
     Check both views; .NET Framework, ASP.NET-only and x86 installs do not qualify. }
   Result := HasDesktopRuntimeInRegistry(HKLM32) or HasDesktopRuntimeInRegistry(HKLM64);
+  if Result and IsAutomatic then
+  begin
+    Result := StopInstalledProfiles;
+    Exit;
+  end;
   if not Result then
   begin
     if WizardSilent then

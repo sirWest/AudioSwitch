@@ -115,7 +115,9 @@ include screenshots of the affected states. For audio or shell integration,
 include the Windows version and relevant device, session or monitor details.
 Keep generated output and personal IDE settings out of commits.
 
-For a release, update only `<Version>` in `Directory.Build.props`. Assembly, file,
+For a release, replace [CHANGELOG.txt](CHANGELOG.txt) with the latest release's
+plain-text notes (UTF-8, no version heading). The build embeds them in About.
+Update `<Version>` in `Directory.Build.props`. Assembly, file,
 informational, manifest, and installer versions follow it automatically.
 Then publish the main project with the `Installer` profile (or run
 `tools/Publish.ps1 -BuildInstaller`). Smoke-test setup, upgrading,

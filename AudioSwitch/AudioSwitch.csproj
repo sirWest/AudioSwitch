@@ -15,6 +15,7 @@
       CopyToPublishDirectory="PreserveNewest"
     />
     <Resource Include="Assets/*.png" />
+    <EmbeddedResource Include="../CHANGELOG.txt" LogicalName="AudioSwitch.CHANGELOG.txt" />
     <Resource Include="../Setup/AudioSwitchIcon.ico" Link="Assets/AudioSwitchIcon.ico" />
   </ItemGroup>
   <Target

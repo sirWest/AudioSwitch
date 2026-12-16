@@ -1,0 +1,3 @@
+• Added system accent color and underline to active settings tab, fixes #177.
+• Turn on “Update automatically” in General settings to install new releases silently and restart AudioSwitch.
+• Click the update notification to read the installed version’s release notes here, even when offline.

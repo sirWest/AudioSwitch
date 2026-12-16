@@ -70,8 +70,11 @@ public sealed partial class App
             store = new(settingsPath);
             var latest = store.Load();
             settingsWindow = new(this, latest.Clone());
+            // Setup claims Updating before checking Editing. Neither side interrupts an edit.
+            var editing = installed ? new Mutex(false, @"Local\AudioSwitch.Editing") : null;
             settingsWindow.Closed += (_, _) =>
             {
+                editing?.Dispose();
                 settingsWindow = null;
                 Osd.EndPreview();
                 if (exitWithSettings)
@@ -83,7 +86,13 @@ public sealed partial class App
                     RunSafely(ReloadSettings);
                 }
             };
-            settingsWindow.Show();
+            if (installed && Mutex.TryOpenExisting(@"Local\AudioSwitch.Updating", out var updating))
+            {
+                updating.Dispose();
+                settingsWindow.Close();
+            }
+            else
+                settingsWindow.Show();
         });
     }
 

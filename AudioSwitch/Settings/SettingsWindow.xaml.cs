@@ -99,9 +99,15 @@ internal sealed partial class SettingsWindow
         }
     }
 
+    internal void ShowAbout() => aboutTab.IsSelected = true;
+
     private void InitializeAboutTab()
     {
         var assembly = typeof(App).Assembly;
+        using var notes = new StreamReader(
+            assembly.GetManifestResourceStream("AudioSwitch.CHANGELOG.txt")!
+        );
+        releaseNotes.Text = notes.ReadToEnd().Trim();
         aboutName.Text =
             assembly.GetCustomAttribute<AssemblyProductAttribute>()?.Product
             ?? assembly.GetName().Name

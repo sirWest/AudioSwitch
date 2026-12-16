@@ -56,7 +56,10 @@ keep looking after. Thank you for giving it another look.
 - Use `audioswitch-cli.exe` with text or JSON output for scripts and automation.
 - Open detailed audio-error diagnostics from the Settings footer.
 - Check for new releases automatically and open the release page from the tray.
-  Update checks are enabled by default and can be turned off in Settings.
+  Update checks are on by default. In General, opt in to **Update automatically**
+  to silently install new releases and restart AudioSwitch. This requires the
+  installed app and its default profile. Click the success notification or open
+  **Settings → About** to read the installed release notes offline.
 
 See [Device Hotkeys](docs/DEVICE-HOTKEYS.md) for setup examples and the
 [technical reference](docs/TECHNICAL.md) for settings, OSD behavior, and diagnostics.
