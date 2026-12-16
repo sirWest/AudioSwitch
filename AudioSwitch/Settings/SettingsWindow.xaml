@@ -76,6 +76,27 @@
       />
     </DockPanel>
     <TabControl x:Name="tabs" SelectionChanged="TabsSelectionChanged">
+      <TabControl.ItemContainerStyle>
+        <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
+          <Setter Property="HeaderTemplate">
+            <Setter.Value>
+              <DataTemplate>
+                <Grid>
+                  <Rectangle
+                    Margin="-6,-5"
+                    RadiusX="4"
+                    RadiusY="4"
+                    Stroke="{DynamicResource KeyboardFocusBorderColorBrush}"
+                    StrokeThickness="2"
+                    Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TabItem}, Converter={StaticResource BooleanVisibility}}"
+                  />
+                  <AccessText Text="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </TabControl.ItemContainerStyle>
       <TabItem Header="General" x:Name="generalTab">
         <Border Margin="12">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
