@@ -14,7 +14,8 @@
       Visibility="Collapsed"
     />
     <StackPanel x:Name="fields">
-      <DockPanel Margin="0,0,0,6">
+      <TextBlock x:Name="deviceName" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6" />
+      <DockPanel>
         <Button
           x:Name="resetDevice"
           Content="Reset device"
@@ -24,28 +25,31 @@
           Padding="10,5"
           VerticalAlignment="Top"
         />
-        <TextBlock
-          x:Name="deviceName"
-          TextWrapping="Wrap"
-          FontWeight="SemiBold"
-          VerticalAlignment="Center"
-        />
+        <StackPanel>
+          <StackPanel.Resources>
+            <DataTemplate x:Key="DeviceOptionLabel">
+              <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+            </DataTemplate>
+          </StackPanel.Resources>
+          <CheckBox
+            Content="Hide from device list and cycling"
+            ContentTemplate="{StaticResource DeviceOptionLabel}"
+            IsChecked="{Binding Hidden}"
+            MinHeight="24"
+            Padding="8,0,0,0"
+            Margin="0,2"
+          />
+          <CheckBox
+            x:Name="excludeMute"
+            Content="Exclude from hotkey mute/unmute"
+            ContentTemplate="{StaticResource DeviceOptionLabel}"
+            IsChecked="{Binding ExcludeFromHotkeyMute}"
+            MinHeight="24"
+            Padding="8,0,0,0"
+            Margin="0,2"
+          />
+        </StackPanel>
       </DockPanel>
-      <CheckBox
-        Content="Hide from device list and cycling"
-        IsChecked="{Binding Hidden}"
-        MinHeight="24"
-        Padding="8,0,0,0"
-        Margin="0,2"
-      />
-      <CheckBox
-        x:Name="excludeMute"
-        Content="Exclude from hotkey mute/unmute"
-        IsChecked="{Binding ExcludeFromHotkeyMute}"
-        MinHeight="24"
-        Padding="8,0,0,0"
-        Margin="0,2"
-      />
       <DockPanel Margin="0,3,0,5">
         <CheckBox
           x:Name="customName"
@@ -86,7 +90,7 @@
         Padding="8,0,0,0"
         Margin="0,2"
       />
-      <WrapPanel VerticalAlignment="Center">
+      <WrapPanel Margin="0,6,0,0" VerticalAlignment="Center">
         <Image
           x:Name="preview"
           Width="32"

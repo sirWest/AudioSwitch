@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '[0-9]*.*'
+      - '[vV][0-9]*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release version
+        run: |
+          $props = [xml](Get-Content Directory.Build.props -Raw)
+          $version = $props.SelectSingleNode('/Project/PropertyGroup/Version').InnerText
+          if ($version -notmatch '^[0-9]+(\.[0-9]+){1,3}$' -or
+              ($env:GITHUB_REF_NAME -replace '^v', '') -ne $version) {
+            throw "Tag $env:GITHUB_REF_NAME must match project version $version."
+          }
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # Only run suites that need neither a desktop session nor audio endpoints.
+      - name: Run non-interactive tests
+        run: |
+          $suites = 'DeviceNameTests', 'DeviceHotkeyTests', 'SettingsTests', 'UpdateTests'
+          $filter = ($suites | ForEach-Object { "FullyQualifiedName~AudioSwitch.Tests.$_" }) -join '|'
+          dotnet test AudioSwitch.Tests -c Release --filter $filter
+
+      - name: Install Inno Setup
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw 'Inno Setup checksum mismatch.'
+          }
+          $process = Start-Process $setup -ArgumentList '/ALLUSERS /VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Inno Setup installation failed ($($process.ExitCode))." }
+
+      - name: Build application, CLI and installer
+        run: ./tools/Publish.ps1 -BuildInstaller
+
+      - name: Package the same files for ZIP downloads
+        run: |
+          $zip = "AudioSwitch-v$env:RELEASE_VERSION-x64-win.zip"
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/artifacts/publish/win-x64", "$PWD/artifacts/installer/$zip")
+          Set-Location artifacts/installer
+          Get-FileHash "AudioSwitchSetup-$env:RELEASE_VERSION-win-x64.exe", $zip |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content SHA256SUMS.txt -Encoding ascii
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:RELEASE_VERSION
+          gh release create $env:GITHUB_REF_NAME --verify-tag --title "AudioSwitch v$version" --notes-file CHANGELOG.txt `
+            "artifacts/installer/AudioSwitchSetup-$version-win-x64.exe" `
+            "artifacts/installer/AudioSwitch-v$version-x64-win.zip" `
+            artifacts/installer/SHA256SUMS.txt

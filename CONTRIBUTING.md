@@ -115,11 +115,22 @@ include screenshots of the affected states. For audio or shell integration,
 include the Windows version and relevant device, session or monitor details.
 Keep generated output and personal IDE settings out of commits.
 
-For a release, replace [CHANGELOG.txt](CHANGELOG.txt) with the latest release's
+## Releases
+
+Replace [CHANGELOG.txt](CHANGELOG.txt) with the latest release's
 plain-text notes (UTF-8, no version heading). The build embeds them in About.
 Update `<Version>` in `Directory.Build.props`. Assembly, file,
 informational, manifest, and installer versions follow it automatically.
-Then publish the main project with the `Installer` profile (or run
+For local verification, publish the main project with the `Installer` profile (or run
 `tools/Publish.ps1 -BuildInstaller`). Smoke-test setup, upgrading,
 startup toggling and uninstall on a separate Windows test profile or machine.
 Do not change the JSON schema version unless the settings format changes.
+
+Commit the release changes before tagging. Push a tag matching the version
+(for example, `git tag 3.4.1` followed by `git push origin 3.4.1`). A leading
+`v` is optional. Pushing the tag **publishes the release automatically**.
+
+The [release workflow](.github/workflows/release.yml) runs selected tests on
+Windows without interacting with the desktop or audio hardware. It builds the
+unsigned installer and ZIP from the same files, attaches both and
+`SHA256SUMS.txt` to the release, and uses `CHANGELOG.txt` for the release notes.

@@ -16,12 +16,74 @@
 >
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="BooleanVisibility" />
-    <DataTemplate x:Key="SettingsDeviceRow">
-      <DockPanel>
-        <Image Source="{Binding Icon}" Width="32" Height="32" Margin="0,0,6,0" />
-        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
-      </DockPanel>
-    </DataTemplate>
+    <Style
+      x:Key="SettingsDeviceList"
+      TargetType="ListBox"
+      BasedOn="{StaticResource {x:Type ListBox}}"
+    >
+      <Setter Property="Margin" Value="0,0,14,0" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value>
+          <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="Padding" Value="5,2" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+            <Setter Property="ToolTip" Value="{Binding Name}" />
+            <Setter
+              Property="Background"
+              Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Template">
+              <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                  <Border
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="{TemplateBinding Padding}"
+                  >
+                    <ContentPresenter VerticalAlignment="Center" />
+                  </Border>
+                </ControlTemplate>
+              </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter
+                  Property="Background"
+                  Value="{DynamicResource SubtleFillColorSecondaryBrush}"
+                />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter
+                  Property="Background"
+                  Value="{DynamicResource AccentFillColorDefaultBrush}"
+                />
+                <Setter
+                  Property="Foreground"
+                  Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"
+                />
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="ItemTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <DockPanel>
+              <Image Source="{Binding Icon}" Width="24" Height="24" Margin="0,0,6,0" />
+              <TextBlock Text="{Binding Name}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <DockPanel Margin="12">
     <DockPanel DockPanel.Dock="Bottom" Height="48" Margin="0,4,0,0" VerticalAlignment="Center">
@@ -84,7 +146,10 @@
                 <Setter.Value>
                   <DataTemplate>
                     <Grid>
-                      <TextBlock Text="{Binding}" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                      <TextBlock
+                        Text="{Binding}"
+                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                      />
                       <Border
                         Height="3"
                         Margin="0,0,0,-4"
@@ -218,14 +283,7 @@
               <ColumnDefinition Width="200" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <ListBox
-              x:Name="playbackDevices"
-              ItemTemplate="{StaticResource SettingsDeviceRow}"
-              Margin="0,0,14,0"
-              HorizontalContentAlignment="Stretch"
-              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-              ScrollViewer.VerticalScrollBarVisibility="Auto"
-            />
+            <ListBox x:Name="playbackDevices" Style="{StaticResource SettingsDeviceList}" />
             <ScrollViewer
               Grid.Column="1"
               VerticalScrollBarVisibility="Auto"
@@ -243,14 +301,7 @@
               <ColumnDefinition Width="200" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <ListBox
-              x:Name="recordingDevices"
-              ItemTemplate="{StaticResource SettingsDeviceRow}"
-              Margin="0,0,14,0"
-              HorizontalContentAlignment="Stretch"
-              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-              ScrollViewer.VerticalScrollBarVisibility="Auto"
-            />
+            <ListBox x:Name="recordingDevices" Style="{StaticResource SettingsDeviceList}" />
             <ScrollViewer
               Grid.Column="1"
               VerticalScrollBarVisibility="Auto"
