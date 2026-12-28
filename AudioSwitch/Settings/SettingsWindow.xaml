@@ -172,26 +172,74 @@
               <Grid Margin="0,0,0,8">
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition />
-                  <ColumnDefinition />
+                  <ColumnDefinition Width="1.2*" />
+                  <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel Margin="0,0,16,0">
+                <StackPanel Margin="0,0,12,0">
                   <TextBlock Text="Appearance" FontWeight="SemiBold" Margin="0,8,0,4" />
                   <ComboBox
                     x:Name="theme"
                     SelectedItem="{Binding Theme}"
                     SelectionChanged="ThemeSelectionChanged"
-                    MinWidth="180"
+                    HorizontalAlignment="Stretch"
                     Margin="0,0,0,5"
                   />
                 </StackPanel>
-                <StackPanel Grid.Column="1">
+                <StackPanel Grid.Column="1" Margin="0,0,12,0">
                   <TextBlock Text="Default device group" FontWeight="SemiBold" Margin="0,8,0,4" />
                   <ComboBox
                     x:Name="deviceGroup"
                     SelectedItem="{Binding DefaultDeviceGroup}"
-                    MinWidth="180"
+                    HorizontalAlignment="Stretch"
                     Margin="0,0,0,5"
                   />
+                </StackPanel>
+                <StackPanel Grid.Column="2">
+                  <TextBlock Text="Tray icon design" FontWeight="SemiBold" Margin="0,8,0,4" />
+                  <ComboBox
+                    x:Name="trayDesign"
+                    AutomationProperties.Name="Tray icon design"
+                    ToolTip="Zero, four volume levels, then mute. Devices using their own icons keep them."
+                    SelectedValuePath="Design"
+                    SelectionChanged="TrayDesignChanged"
+                    Padding="10,2,8,2"
+                  >
+                    <ComboBox.ItemContainerStyle>
+                      <Style
+                        TargetType="ComboBoxItem"
+                        BasedOn="{StaticResource {x:Type ComboBoxItem}}"
+                      >
+                        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                      </Style>
+                    </ComboBox.ItemContainerStyle>
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Orientation="Horizontal">
+                          <TextBlock Text="{Binding Name}" Width="78" VerticalAlignment="Center" />
+                          <Border Background="{Binding Background}" CornerRadius="4" Padding="4,5">
+                            <ItemsControl ItemsSource="{Binding Icons}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                  <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <Image
+                                    Source="{Binding}"
+                                    Width="16"
+                                    Height="16"
+                                    Margin="4,0"
+                                    RenderOptions.BitmapScalingMode="HighQuality"
+                                  />
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </Border>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
                 </StackPanel>
               </Grid>
               <CheckBox
@@ -685,7 +733,7 @@
         </Border>
       </TabItem>
       <TabItem Header="About" x:Name="aboutTab">
-        <Grid Margin="24,28,24,8">
+        <Grid Margin="24,24,24,8">
           <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

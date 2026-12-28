@@ -177,7 +177,7 @@ internal static partial class Native
 
     private static readonly Lazy<ImageSource> defaultDeviceIcon = new(() =>
         TryDeviceIcon(Path.Combine(Environment.SystemDirectory, "mmres.dll") + ",-3010")
-        ?? Imaging.Images.Asset("0-25.png")
+        ?? Imaging.Images.TrayAsset(Imaging.TrayLevel.Low, lightTaskbar: false)
     );
 
     private static readonly Dictionary<string, ImageSource> deviceIcons = new();

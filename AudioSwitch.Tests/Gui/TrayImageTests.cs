@@ -1,6 +1,5 @@
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AudioSwitch.Core.Settings;
@@ -12,34 +11,26 @@ namespace AudioSwitch.Tests;
 
 public sealed partial class TrayImageTests
 {
-    private static readonly string[] Assets =
-    [
-        "0.png",
-        "0-25.png",
-        "25-50.png",
-        "50-75.png",
-        "75-100.png",
-        "mute.png",
-    ];
+    private static readonly TrayLevel[] Levels = Enum.GetValues<TrayLevel>();
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DestroyIcon(nint icon);
 
     [Theory]
-    [InlineData(0, "0.png")]
-    [InlineData(.00001f, "0-25.png")]
-    [InlineData(.25f, "0-25.png")]
-    [InlineData(.25001f, "25-50.png")]
-    [InlineData(.5f, "25-50.png")]
-    [InlineData(.50001f, "50-75.png")]
-    [InlineData(.75f, "50-75.png")]
-    [InlineData(.75001f, "75-100.png")]
-    [InlineData(1, "75-100.png")]
-    public void VolumeBandsAndMute(float volume, string expected)
+    [InlineData(0, TrayLevel.Zero)]
+    [InlineData(.00001f, TrayLevel.Low)]
+    [InlineData(.25f, TrayLevel.Low)]
+    [InlineData(.25001f, TrayLevel.Medium)]
+    [InlineData(.5f, TrayLevel.Medium)]
+    [InlineData(.50001f, TrayLevel.High)]
+    [InlineData(.75f, TrayLevel.High)]
+    [InlineData(.75001f, TrayLevel.Full)]
+    [InlineData(1, TrayLevel.Full)]
+    public void VolumeBandsAndMute(float volume, object expected)
     {
-        Assert.Equal(expected, Images.VolumeAsset(volume, false));
-        Assert.Equal("mute.png", Images.VolumeAsset(volume, true));
+        Assert.Equal(Assert.IsType<TrayLevel>(expected), Images.VolumeLevel(volume, false));
+        Assert.Equal(TrayLevel.Muted, Images.VolumeLevel(volume, true));
     }
 
     private static void OnSta(Action action)
@@ -113,13 +104,51 @@ public sealed partial class TrayImageTests
         });
 
     [Fact]
-    public void AssetsHaveConsistentBackgroundsAndNativeIconsAtEveryTraySize() =>
+    public void TrayFramesAndSpeakersRenderIndependentlyAtEveryTraySize() =>
         OnSta(() =>
         {
-            _ = new Application();
-            var states = Assets.Select(Images.TrayAsset).ToArray();
-            foreach (var state in states)
+            foreach (var level in Levels)
             {
+                var state = Images.TrayAsset(level, false);
+                var dark = Pixels(state);
+                var light = Pixels(Images.TrayAsset(level, true));
+                var tinted = Pixels(
+                    Images.TrayAsset(
+                        level,
+                        false,
+                        new DeviceSettings { Hue = 120, Saturation = 100 }
+                    )
+                );
+                int At(int x, int y) => 4 * (256 * y + x);
+                Assert.Equal(0, dark[At(128, 32) + 3]);
+                Assert.Equal(255, dark[At(80, 128)]);
+                Assert.Equal(27, light[At(80, 128)]);
+                Assert.Equal(0, tinted[At(128, 12)]);
+                Assert.Equal(176, tinted[At(128, 12) + 1]);
+                Assert.Equal(dark[At(128, 12)], light[At(128, 12)]);
+                if (level == TrayLevel.Muted)
+                    Assert.Equal(255, dark[At(172, 127) + 3]);
+                else
+                {
+                    int[] marks = [140, 166, 189, 213];
+                    for (var i = 0; i < marks.Length; i++)
+                    {
+                        var alpha = dark[At(marks[i], 126) + 3];
+                        if (level == TrayLevel.Zero)
+                            Assert.Equal(0, alpha);
+                        else if (i < (int)level)
+                            Assert.Equal(255, alpha);
+                        else
+                            Assert.Equal(109, alpha);
+                    }
+                }
+                for (var y = 48; y < 208; y++)
+                {
+                    Assert.True(
+                        dark.AsSpan(At(24, y), 208 * 4)
+                            .SequenceEqual(tinted.AsSpan(At(24, y), 208 * 4))
+                    );
+                }
                 Assert.Equal(256, state.PixelWidth);
                 Assert.Equal(256, state.PixelHeight);
                 Assert.Equal(0, Pixels(state)[3]);
@@ -127,7 +156,7 @@ public sealed partial class TrayImageTests
                 {
                     var resized = Images.Resize(state, size);
                     var pixels = Pixels(resized);
-                    // Corners stay transparent, while the background fills each edge.
+                    // Corners stay transparent, while the frame fills each edge.
                     foreach (
                         var corner in new[] { 0, size - 1, size * (size - 1), size * size - 1 }
                     )
@@ -156,42 +185,50 @@ public sealed partial class TrayImageTests
         });
 
     [Fact]
-    public void TintPreservesAlphaAndSupportsHueSaturationAndBrightness() =>
+    public void FrontSpeakersGrowAtStandardSizeAndShareTheMuteCross() =>
         OnSta(() =>
         {
-            var source = BitmapSource.Create(
-                1,
-                1,
-                96,
-                96,
-                PixelFormats.Bgra32,
-                null,
-                new byte[] { 128, 128, 128, 123 },
-                4
-            );
-            Assert.Same(source, Images.Tint(source, new DeviceSettings()));
-            var red = Pixels(Images.Tint(source, new DeviceSettings { Saturation = 100 }));
-            var green = Pixels(
-                Images.Tint(source, new DeviceSettings { Hue = 120, Saturation = 100 })
-            );
-            var blue = Pixels(
-                Images.Tint(source, new DeviceSettings { Hue = 240, Saturation = 100 })
-            );
-            Assert.True(red[2] > red[1] && red[2] > red[0]);
-            Assert.True(green[1] > green[2] && green[1] > green[0]);
-            Assert.True(blue[0] > blue[1] && blue[0] > blue[2]);
-            Assert.Equal(
-                red,
-                Pixels(Images.Tint(source, new DeviceSettings { Hue = 360, Saturation = 100 }))
-            );
-            Assert.Equal(
-                new byte[] { 255, 255, 255, 123 },
-                Pixels(Images.Tint(source, new DeviceSettings { Brightness = 100 }))
-            );
-            Assert.Equal(
-                new byte[] { 0, 0, 0, 123 },
-                Pixels(Images.Tint(source, new DeviceSettings { Brightness = -100 }))
-            );
-            Assert.Equal(123, blue[3]);
+            foreach (var light in new[] { false, true })
+            {
+                byte[]? mute = null;
+                foreach (
+                    var design in new[] { TrayDesign.Cone, TrayDesign.BoldCone, TrayDesign.TwoWay }
+                )
+                {
+                    var previous = 0;
+                    foreach (var level in Levels)
+                    {
+                        var image = Images.TrayAsset(level, light, design: design);
+                        var pixels = Pixels(Images.Resize(image, 16));
+                        if (level == TrayLevel.Muted)
+                        {
+                            mute ??= pixels;
+                            Assert.Equal(mute, pixels);
+                            Assert.True(pixels[4 * (8 * 16 + 8) + 3] > 200);
+                            continue;
+                        }
+                        var ink = 0;
+                        for (var y = 2; y < 14; y++)
+                        for (var x = 2; x < 14; x++)
+                            ink += pixels[4 * (y * 16 + x) + 3];
+                        Assert.True(ink > previous, $"{design} should grow at {level}");
+                        previous = ink;
+                    }
+                }
+            }
         });
+
+    [Fact]
+    public void BorderSupportsHueSaturationAndBrightness()
+    {
+        Color Saturated(int hue) =>
+            Images.BorderColor(new DeviceSettings { Hue = hue, Saturation = 100 });
+        Assert.Equal(Images.BorderColor(null), Images.BorderColor(new DeviceSettings()));
+        Assert.Equal(Color.FromRgb(176, 0, 0), Saturated(0));
+        Assert.Equal(Color.FromRgb(0, 176, 0), Saturated(120));
+        Assert.Equal(Color.FromRgb(0, 0, 176), Saturated(240));
+        Assert.Equal(Saturated(0), Saturated(360));
+        Assert.Equal(Colors.White, Images.BorderColor(new DeviceSettings { Brightness = 100 }));
+        Assert.Equal(Colors.Black, Images.BorderColor(new DeviceSettings { Brightness = -100 }));
+    }
 }

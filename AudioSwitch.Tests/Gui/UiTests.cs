@@ -35,6 +35,46 @@ public sealed partial class UiTests
     }
 
     [UiFact]
+    public void TrayDesignMenuAppliesAndCancels()
+    {
+        var temp = Directory.CreateTempSubdirectory("AudioSwitch.TrayDesign");
+        var config = Path.Combine(temp.FullName, "settings.json");
+        new SettingsStore(config).Save(new AppSettings { CheckForUpdates = false });
+        using var process = StartSettingsEditor(config);
+        try
+        {
+            AutomationElement? window = null;
+            Wait(
+                () => (window = Window(process.Id, nameof(SettingsWindow))) is not null,
+                "Settings did not open."
+            );
+            var design = Named(window!, nameof(SettingsWindow.trayDesign));
+            Assert.False(design.Current.IsOffscreen);
+            var selection = (SelectionPattern)design.GetCurrentPattern(SelectionPattern.Pattern);
+            Assert.Equal("Classic", selection.Current.GetSelection().Single().Current.Name);
+            Choose(design, "Cone");
+            Choose(design, "Two-way");
+            Choose(design, "Bold cone");
+            Assert.Equal(TrayDesign.Classic, new SettingsStore(config).Load().TrayDesign);
+            Invoke(Named(window!, nameof(SettingsWindow.applyButton)));
+            Wait(
+                () => new SettingsStore(config).Load().TrayDesign == TrayDesign.BoldCone,
+                "Tray design was not applied."
+            );
+            Choose(design, "Classic");
+            Invoke(Named(window!, nameof(SettingsWindow.cancelButton)));
+            Assert.True(process.WaitForExit(5000));
+            Assert.Equal(TrayDesign.BoldCone, new SettingsStore(config).Load().TrayDesign);
+        }
+        finally
+        {
+            if (!process.HasExited)
+                process.Kill();
+            temp.Delete(true);
+        }
+    }
+
+    [UiFact]
     public void AutomaticUpdatesRequireChecksAndAboutShowsEmbeddedNotes()
     {
         var temp = Directory.CreateTempSubdirectory("AudioSwitch.Updates");

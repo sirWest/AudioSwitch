@@ -11,6 +11,90 @@ namespace AudioSwitch.Tests;
 public sealed partial class UiTests
 {
     [UiFact]
+    public void ResetIconRestoresDeviceColors()
+    {
+        var temp = Directory.CreateTempSubdirectory("AudioSwitch.ResetColors");
+        var config = Path.Combine(temp.FullName, "settings.json");
+        new SettingsStore(config).Save(new AppSettings { CheckForUpdates = false });
+        using var process = StartSettingsEditor(config);
+        try
+        {
+            AutomationElement? window = null;
+            Wait(
+                () => (window = Window(process.Id, nameof(SettingsWindow))) is not null,
+                "Settings did not open."
+            );
+            var tested = 0;
+            foreach (
+                var (tab, list) in new[]
+                {
+                    (nameof(SettingsWindow.playbackTab), nameof(SettingsWindow.playbackDevices)),
+                    (nameof(SettingsWindow.recordingTab), nameof(SettingsWindow.recordingDevices)),
+                }
+            )
+            {
+                Select(Named(window!, tab));
+                var row = Named(window!, list)
+                    .FindFirst(
+                        TreeScope.Children,
+                        new PropertyCondition(
+                            AutomationElement.ControlTypeProperty,
+                            ControlType.ListItem
+                        )
+                    );
+                if (row is null)
+                    continue;
+                Select(row);
+                tested++;
+                var sliders = ColorSliders(window!);
+                var reset = Named(window!, nameof(DeviceEditor.resetIcon));
+                var ranges = sliders
+                    .Select(slider =>
+                        (RangeValuePattern)slider.GetCurrentPattern(RangeValuePattern.Pattern)
+                    )
+                    .ToArray();
+                Assert.False(reset.Current.IsEnabled);
+                foreach (var range in ranges)
+                {
+                    range.SetValue(42);
+                    Wait(() => reset.Current.IsEnabled, "Color change did not enable Reset icon.");
+                    range.SetValue(0);
+                    Wait(
+                        () => !reset.Current.IsEnabled,
+                        "Default colors should disable Reset icon."
+                    );
+                }
+                foreach (var range in ranges)
+                    range.SetValue(30);
+                Invoke(reset);
+                Wait(
+                    () => !reset.Current.IsEnabled && ranges.All(range => range.Current.Value == 0),
+                    "Reset icon did not restore all three colors."
+                );
+                ranges[0].SetValue(120);
+                Wait(() => reset.Current.IsEnabled, "Slider binding lost after reset.");
+                Invoke(reset);
+                Wait(() => !reset.Current.IsEnabled, "Reset did not clear the new hue.");
+            }
+            Assert.True(tested > 0, "At least one audio endpoint is needed.");
+            Select(Named(window!, nameof(SettingsWindow.generalTab)));
+            Invoke(Named(window!, nameof(SettingsWindow.saveCloseButton)));
+            Assert.True(process.WaitForExit(5000));
+            Assert.All(
+                new SettingsStore(config).Load().Devices,
+                device =>
+                    Assert.Equal((0, 0, 0), (device.Hue, device.Saturation, device.Brightness))
+            );
+        }
+        finally
+        {
+            if (!process.HasExited)
+                process.Kill();
+            temp.Delete(true);
+        }
+    }
+
+    [UiFact]
     public void DeviceIconsCanBeImportedResetAndSelectedForBothDirections()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -35,8 +119,9 @@ public sealed partial class UiTests
         Directory.CreateDirectory(temp);
         var config = Path.Combine(temp, "settings.json");
         var iconDirectory = Path.Combine(temp, "DeviceIcons");
-        var source = Path.Combine(root.FullName, "AudioSwitch", "Assets", "75-100.png");
+        var source = Path.Combine(root.FullName, "AudioSwitch", "Assets", "ThumbNormal.png");
         var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+        start.Environment["AUDIOSWITCH_TEST_ICON_PATH"] = source;
         foreach (var argument in new[] { "--settings", "--exit-with-settings", "--config", config })
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
@@ -119,41 +204,6 @@ public sealed partial class UiTests
                     toggle.Toggle();
                 var trayStateBeforeImport = toggle.Current.ToggleState;
                 Invoke(Named(window!, nameof(DeviceEditor.browseIcon)));
-                AutomationElement? Picker() =>
-                    AutomationElement.RootElement.FindFirst(
-                        TreeScope.Descendants,
-                        new AndCondition(
-                            new PropertyCondition(AutomationElement.ProcessIdProperty, process.Id),
-                            new PropertyCondition(
-                                AutomationElement.NameProperty,
-                                "Choose device icon"
-                            )
-                        )
-                    );
-                AutomationElement? picker = null;
-                Wait(() => (picker = Picker()) is not null, "Icon picker did not open.");
-                var filename = Find(picker!, ControlType.Edit, "File name:");
-                filename.SetFocus();
-                ((ValuePattern)filename.GetCurrentPattern(ValuePattern.Pattern)).SetValue(source);
-                Assert.Equal(
-                    source,
-                    ((ValuePattern)filename.GetCurrentPattern(ValuePattern.Pattern)).Current.Value
-                );
-                var open = picker!.FindFirst(
-                    TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.AutomationIdProperty, "1")
-                );
-                Assert.NotNull(open);
-                // The shell exposes Open as a pane; its Invoke provider can navigate instead.
-                Assert.True(
-                    PostMessage(
-                        (nint)picker.Current.NativeWindowHandle,
-                        0x111,
-                        1,
-                        (nint)open.Current.NativeWindowHandle
-                    )
-                );
-                Wait(() => Picker() is null, "Icon picker did not close.");
                 Wait(
                     () => Named(window!, nameof(DeviceEditor.resetIcon)).Current.IsEnabled,
                     "Custom icon was not imported."

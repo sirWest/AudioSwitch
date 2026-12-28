@@ -138,7 +138,7 @@ public sealed partial class App : Application
 
             Audio = new();
             Osd = new();
-            tray = new();
+            tray = new(Settings.TrayDesign);
             if (args.Contains("--show-tray-icon"))
                 _ = TrayVisibility.PromoteAsync();
             shortcuts = new(tray, Dispatcher);

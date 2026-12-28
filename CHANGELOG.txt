@@ -1,2 +1,6 @@
 • The selected playback or recording device now stands out in Settings with the Windows accent color.
-• Long device names and option labels now wrap in Settings. Hover over a device to see its full name.
+• Preview and choose a tray icon design in Settings. Options include Classic, Cone, Bold cone, and Two-way. Devices using their own icons keep them.
+• The speaker symbol now adapts to light and dark Windows taskbars. Each device’s color settings control the icon border.
+• Reset icon now restores also the default hue, saturation, and brightness.
+• The flyout now slides from the screen edge.
+• The flyout got a new Settings gear icon.

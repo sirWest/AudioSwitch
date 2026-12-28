@@ -29,6 +29,7 @@ public sealed partial class FlyoutAnimationTests
                     ResizeMode = ResizeMode.NoResize,
                     ShowInTaskbar = false,
                     ShowActivated = false,
+                    Topmost = true,
                 };
                 Native.FlyoutAnimation? animation = null;
                 var restoredWhileVisible = false;
@@ -65,9 +66,10 @@ public sealed partial class FlyoutAnimationTests
                                 {
                                     window.Show();
                                     Native.GetWindowRect(handle, out var initial);
-                                    var work = Native
-                                        .MonitorAt(new() { X = initial.Left, Y = initial.Top })
-                                        .Work;
+                                    var monitor = Native.MonitorAt(
+                                        new() { X = initial.Left, Y = initial.Top }
+                                    );
+                                    var work = monitor.Work;
                                     var anchor = new Native.Rect
                                     {
                                         Left = work.Right - 40,
@@ -79,9 +81,13 @@ public sealed partial class FlyoutAnimationTests
                                     Native.GetWindowRect(handle, out var target);
                                     animation = new Native.FlyoutAnimation(window, anchor);
                                     Native.GetWindowRect(handle, out var staged);
+                                    var screen = monitor.Monitor;
                                     Assert.True(
-                                        staged.Left != target.Left || staged.Top != target.Top,
-                                        "An interactive desktop with a taskbar is required."
+                                        staged.Bottom == screen.Top
+                                            || staged.Top == screen.Bottom
+                                            || staged.Right == screen.Left
+                                            || staged.Left == screen.Right,
+                                        "The slide must start at the physical display edge."
                                     );
 
                                     window.Hide();

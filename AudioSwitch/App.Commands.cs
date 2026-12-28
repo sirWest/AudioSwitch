@@ -243,40 +243,57 @@ public sealed partial class App
     }
 
     internal AudioState? TrayState { get; private set; }
+    internal string? TrayDeviceId { get; private set; }
+    internal bool LightTaskbar { get; private set; }
     internal event Action? TrayStateChanged;
 
     internal void UpdateTray(AudioDevice? device, AudioState? state)
     {
         var iconSize = tray.IconSize;
         var nextState = device is null ? null : state;
-        if (TrayState != nextState)
+        if (
+            TrayDeviceId != device?.Id
+            || TrayState != nextState
+            || LightTaskbar != tray.LightTaskbar
+        )
         {
+            TrayDeviceId = device?.Id;
+            LightTaskbar = tray.LightTaskbar;
             TrayState = nextState;
             TrayStateChanged?.Invoke();
         }
 
         if (device is null || state is null)
         {
-            var unavailableKey = $"unavailable:{iconSize}";
+            var unavailableKey = $"unavailable:{iconSize}:{LightTaskbar}:{Settings.TrayDesign}";
             var unavailableIcon =
-                iconKey != unavailableKey ? Images.Icon(Images.TrayAsset("mute.png"), iconSize) : 0;
+                iconKey != unavailableKey
+                    ? Images.Icon(
+                        Images.TrayAsset(
+                            TrayLevel.Muted,
+                            LightTaskbar,
+                            design: Settings.TrayDesign
+                        ),
+                        iconSize
+                    )
+                    : 0;
             tray.Update("AudioSwitch - No default audio device", unavailableIcon);
             iconKey = unavailableKey;
             return;
         }
 
         var pref = Settings.ForDevice(device.Id);
-        var image = Images.VolumeAsset(state.Volume, state.Muted);
+        var level = Images.VolumeLevel(state.Volume, state.Muted);
         var useDeviceIcon = Imaging.DeviceIcons.UsesDeviceIcon(pref);
         var key = useDeviceIcon
             ? $"device:{device.Id}:{device.IconPath}:{pref?.CustomIcon}:{state.Muted}:{iconSize}"
-            : $"{image}:{pref?.Hue}:{pref?.Saturation}:{pref?.Brightness}:{iconSize}";
+            : $"{level}:{pref?.Hue}:{pref?.Saturation}:{pref?.Brightness}:{iconSize}:{LightTaskbar}:{Settings.TrayDesign}";
         var icon =
             key != iconKey
                 ? Images.Icon(
                     useDeviceIcon
                         ? Images.DeviceTray(DeviceIcons.Get(device, pref), state.Muted, iconSize)
-                        : Images.Tint(Images.TrayAsset(image), pref),
+                        : Images.TrayAsset(level, LightTaskbar, pref, Settings.TrayDesign),
                     iconSize
                 )
                 : 0;

@@ -24,16 +24,22 @@ internal sealed partial class SettingsWindow
         var deviceIcon = app.DeviceIcons.Get(device, editing, pendingIcons);
         void PreviewIcon()
         {
+            reset.IsEnabled =
+                !string.IsNullOrEmpty(editing.CustomIcon)
+                || editing.Hue != 0
+                || editing.Saturation != 0
+                || editing.Brightness != 0;
             var state = app.TrayState;
             var muted = state?.Muted ?? true;
-            preview.Source = DeviceIcons.UsesDeviceIcon(editing)
+            var useDeviceIcon = DeviceIcons.UsesDeviceIcon(editing);
+            editor.previewBackground.Background = useDeviceIcon ? null : TaskbarBackground;
+            preview.Source = useDeviceIcon
                 ? Images.DeviceTray(deviceIcon, muted, 64)
-                : Images.Tint(
-                    Images.Resize(
-                        Images.TrayAsset(Images.VolumeAsset(state?.Volume ?? 0, muted)),
-                        64
-                    ),
-                    editing
+                : Images.TrayAsset(
+                    Images.VolumeLevel(state?.Volume ?? 0, muted),
+                    app.LightTaskbar,
+                    editing,
+                    settings.TrayDesign
                 );
             preview.ToolTip =
                 state is null ? "No default audio device"
@@ -42,28 +48,20 @@ internal sealed partial class SettingsWindow
         }
         void Refresh()
         {
-            var custom = !string.IsNullOrEmpty(editing.CustomIcon);
             var useIcon = DeviceIcons.UsesDeviceIcon(editing);
             colors.IsEnabled = !useIcon;
             colors.Opacity = useIcon ? .4 : 1;
-            reset.IsEnabled = custom;
             deviceIcon = app.DeviceIcons.Get(device, editing, pendingIcons);
             PreviewIcon();
         }
         RoutedEventHandler browse = (_, _) =>
         {
-            var picker = new OpenFileDialog
-            {
-                Title = "Choose device icon",
-                Filter =
-                    "Icons and images|*.ico;*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.wdp;*.hdp|All files|*.*",
-                CheckFileExists = true,
-            };
-            if (picker.ShowDialog(this) != true)
+            var path = ChooseDeviceIcon();
+            if (path is null)
                 return;
             try
             {
-                var bytes = DeviceIcons.Import(picker.FileName);
+                var bytes = DeviceIcons.Import(path);
                 var name = DeviceIconStore.Name(bytes);
                 pendingIcons[name] = bytes;
                 editing.CustomIcon = name;
@@ -80,6 +78,9 @@ internal sealed partial class SettingsWindow
         RoutedEventHandler resetClick = (_, _) =>
         {
             editing.CustomIcon = "";
+            editor.hue.SetCurrentValue(Slider.ValueProperty, 0d);
+            editor.saturation.SetCurrentValue(Slider.ValueProperty, 0d);
+            editor.brightness.SetCurrentValue(Slider.ValueProperty, 0d);
             commit();
             Refresh();
             PrunePending();
@@ -118,6 +119,28 @@ internal sealed partial class SettingsWindow
             preview.Unloaded -= unloaded;
             app.TrayStateChanged -= PreviewIcon;
         };
+    }
+
+    private string? ChooseDeviceIcon()
+    {
+        // The UI test runs in a separate process with its own settings profile.
+        // Substitute only the shell dialog result, keeping the real import path.
+        if (
+            !app.IsDefaultProfile
+            && Environment.GetEnvironmentVariable("AUDIOSWITCH_TEST_UI") == "1"
+            && Environment.GetEnvironmentVariable("AUDIOSWITCH_TEST_ICON_PATH")
+                is { Length: > 0 } path
+        )
+            return path;
+
+        var picker = new OpenFileDialog
+        {
+            Title = "Choose device icon",
+            Filter =
+                "Icons and images|*.ico;*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.dib;*.gif;*.tif;*.tiff;*.wdp;*.hdp|All files|*.*",
+            CheckFileExists = true,
+        };
+        return picker.ShowDialog(this) == true ? picker.FileName : null;
     }
 
     private void PrunePending()

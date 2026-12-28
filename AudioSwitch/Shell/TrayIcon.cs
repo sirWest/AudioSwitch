@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using AudioSwitch.Core.Placement;
+using AudioSwitch.Core.Settings;
 using AudioSwitch.Imaging;
 
 namespace AudioSwitch.Shell;
@@ -19,6 +20,29 @@ internal sealed partial class TrayIcon : IDisposable
     internal event Action<int>? Hotkey;
     internal event Action? DisplayChanged;
     internal nint Handle => source.Handle;
+    internal bool LightTaskbar { get; private set; } = ReadTaskbarTheme();
+
+    private static bool ReadTaskbarTheme()
+    {
+        try
+        {
+            return Microsoft.Win32.Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "SystemUsesLightTheme",
+                0
+            )
+                is 1;
+        }
+        catch (Exception ex)
+            when (ex
+                    is UnauthorizedAccessException
+                        or System.Security.SecurityException
+                        or System.IO.IOException
+            )
+        {
+            return false;
+        }
+    }
 
     [LibraryImport(
         "user32.dll",
@@ -42,7 +66,7 @@ internal sealed partial class TrayIcon : IDisposable
         }
     }
 
-    internal TrayIcon()
+    internal TrayIcon(TrayDesign design = TrayDesign.Classic)
     {
         source = new HwndSource(
             new HwndSourceParameters("AudioSwitch messages")
@@ -53,7 +77,10 @@ internal sealed partial class TrayIcon : IDisposable
             }
         );
         source.AddHook(WndProc);
-        ownedIcon = Images.Icon(Images.TrayAsset("0-25.png"), IconSize);
+        ownedIcon = Images.Icon(
+            Images.TrayAsset(TrayLevel.Low, LightTaskbar, design: design),
+            IconSize
+        );
         data = new()
         {
             Size = (uint)Marshal.SizeOf<Native.NotifyData>(),
@@ -83,8 +110,10 @@ internal sealed partial class TrayIcon : IDisposable
             Add();
         }
 
-        if (message == taskbarCreated || message is 0x7e or 0x1a or 0x2e0)
+        // WM_SETTINGCHANGE and WM_THEMECHANGED also reach this hidden top-level window.
+        if (message == taskbarCreated || message is 0x7e or 0x1a or 0x2e0 or 0x031a)
         {
+            LightTaskbar = ReadTaskbarTheme();
             DisplayChanged?.Invoke();
         }
 

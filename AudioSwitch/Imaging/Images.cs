@@ -7,67 +7,157 @@ using AudioSwitch.Core.Settings;
 
 namespace AudioSwitch.Imaging;
 
+internal enum TrayLevel
+{
+    Zero,
+    Low,
+    Medium,
+    High,
+    Full,
+    Muted,
+}
+
 internal static partial class Images
 {
-    private static readonly Dictionary<string, BitmapSource> trayAssets = new();
+    internal static TrayLevel VolumeLevel(float volume, bool muted) =>
+        muted ? TrayLevel.Muted
+        : volume <= 0 ? TrayLevel.Zero
+        : volume <= .25f ? TrayLevel.Low
+        : volume <= .5f ? TrayLevel.Medium
+        : volume <= .75f ? TrayLevel.High
+        : TrayLevel.Full;
 
-    internal static string VolumeAsset(float volume, bool muted) =>
-        muted ? "mute.png"
-        : volume <= 0 ? "0.png"
-        : volume <= .25f ? "0-25.png"
-        : volume <= .5f ? "25-50.png"
-        : volume <= .75f ? "50-75.png"
-        : "75-100.png";
-
-    internal static BitmapSource TrayAsset(string name)
+    private static Geometry FrozenPath(string path)
     {
-        if (trayAssets.TryGetValue(name, out var cached))
-        {
-            return cached;
-        }
+        var geometry = Geometry.Parse(path);
+        geometry.Freeze();
+        return geometry;
+    }
 
-        var source = Asset(name == "0.png" ? "0-25.png" : name);
-        var bounds = new Rect(0, 0, source.PixelWidth, source.PixelHeight);
-        var radius = Math.Min(bounds.Width, bounds.Height) * .1875;
+    private static readonly Geometry speakerBody = FrozenPath(
+        "M 23,85 H 54 L 109.5,41.8 A 8.8,8.8 0 0 1 123.8,48.8 V 208 "
+            + "A 8.8,8.8 0 0 1 109.5,215 L 54,171.6 H 23 "
+            + "A 10.4,10.4 0 0 1 12.6,161.2 V 95.4 A 10.4,10.4 0 0 1 23,85 Z"
+    );
+
+    private static readonly Geometry[] soundWaves =
+    [
+        FrozenPath("M 165.4,92.1 A 52.3,52.3 0 0 1 165.4,158.4"),
+        FrozenPath("M 187.6,70.6 A 83,83 0 0 1 187.6,181.1"),
+        FrozenPath("M 211,49.2 A 114,114 0 0 1 211,203.5"),
+    ];
+
+    private static void DrawClassicSpeaker(DrawingContext context, Brush ink, TrayLevel level)
+    {
+        // Fit the speaker's 256-unit drawing into the same inset as the original artwork.
+        context.PushTransform(new MatrixTransform(200d / 256, 0, 0, 200d / 256, 27, 28));
+        context.DrawGeometry(ink, null, speakerBody);
+        if (level == TrayLevel.Muted)
+        {
+            var cross = RoundPen(ink, 18.5);
+            context.DrawLine(cross, new Point(153.8, 94.2), new Point(218.5, 158.4));
+            context.DrawLine(cross, new Point(218.5, 94.2), new Point(153.8, 158.4));
+        }
+        else if (level != TrayLevel.Zero)
+        {
+            context.DrawEllipse(ink, null, new Point(144.7, 125.2), 12.3, 12.3);
+            var wave = RoundPen(ink, 15.4);
+            for (var i = 0; i < soundWaves.Length; i++)
+            {
+                var dim = i + 1 >= (int)level;
+                if (dim)
+                    context.PushOpacity(109d / 255);
+                context.DrawGeometry(null, wave, soundWaves[i]);
+                if (dim)
+                    context.Pop();
+            }
+        }
+        context.Pop();
+    }
+
+    private static Pen RoundPen(Brush ink, double width) =>
+        new(ink, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+
+    internal static BitmapSource TrayAsset(
+        TrayLevel level,
+        bool lightTaskbar,
+        DeviceSettings? settings = null,
+        TrayDesign design = TrayDesign.Classic
+    )
+    {
+        // Work at 16x to keep the 1.5 px frame and the fine waves smooth at tray sizes.
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
         {
-            // Round the background without adding padding to the shell's icon slot.
-            context.PushClip(new RectangleGeometry(bounds, radius, radius));
-            context.DrawImage(source, bounds);
-            if (name == "0.png")
-            {
-                // The speaker occupies the left half; cover all sound marks with the asset's background.
-                var background = new byte[4];
-                new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0).CopyPixels(
-                    new Int32Rect(0, 0, 1, 1),
-                    background,
-                    4,
-                    0
-                );
-                var brush = new SolidColorBrush(
-                    Color.FromArgb(background[3], background[2], background[1], background[0])
-                );
-                context.DrawRectangle(
-                    brush,
-                    null,
-                    new Rect(bounds.Width / 2, 0, bounds.Width / 2, bounds.Height)
-                );
-            }
-            context.Pop();
-        }
+            var frame = new GeometryGroup { FillRule = FillRule.EvenOdd };
+            frame.Children.Add(new RectangleGeometry(new Rect(0, 0, 256, 256), 48, 48));
+            frame.Children.Add(new RectangleGeometry(new Rect(24, 24, 208, 208), 24, 24));
+            context.DrawGeometry(new SolidColorBrush(BorderColor(settings)), null, frame);
 
-        var result = new RenderTargetBitmap(
-            source.PixelWidth,
-            source.PixelHeight,
-            96,
-            96,
-            PixelFormats.Pbgra32
-        );
+            var speaker = lightTaskbar
+                ? new SolidColorBrush(Color.FromRgb(27, 27, 27))
+                : Brushes.White;
+            if (design == TrayDesign.Classic)
+            {
+                DrawClassicSpeaker(context, speaker, level);
+            }
+            else
+            {
+                DrawFrontSpeaker(context, speaker, design, level);
+            }
+        }
+        var result = new RenderTargetBitmap(256, 256, 96, 96, PixelFormats.Pbgra32);
         result.Render(visual);
         result.Freeze();
-        trayAssets.Add(name, result);
         return result;
+    }
+
+    private static void DrawFrontSpeaker(
+        DrawingContext context,
+        Brush ink,
+        TrayDesign design,
+        TrayLevel level
+    )
+    {
+        // The samples use a 20-unit square centered on the speaker.
+        context.PushTransform(new MatrixTransform(12.8, 0, 0, 12.8, 128, 128));
+        if (level == TrayLevel.Muted)
+        {
+            var pen = RoundPen(ink, 2.4);
+            context.DrawLine(pen, new Point(-4.5, -4.5), new Point(4.5, 4.5));
+            context.DrawLine(pen, new Point(-4.5, 4.5), new Point(4.5, -4.5));
+        }
+        else
+        {
+            var center = new Point(0, design == TrayDesign.TwoWay ? 2 : 0);
+            if (design == TrayDesign.TwoWay)
+                context.DrawEllipse(ink, null, new Point(0, -5.3), 1.4, 1.4);
+
+            var (radius, thickness, cap) = ConeDimensions(design, (int)level);
+            var midline = radius - thickness / 2;
+            context.DrawEllipse(null, new Pen(ink, thickness), center, midline, midline);
+            if (cap > 0)
+                context.DrawEllipse(ink, null, center, cap, cap);
+        }
+        context.Pop();
+    }
+
+    private static (double Radius, double Thickness, double Cap) ConeDimensions(
+        TrayDesign design,
+        int level
+    )
+    {
+        ReadOnlySpan<double> cone = [0, 1.05, 1.55, 2.1, 2.75];
+        ReadOnlySpan<double> bold = [0, 1, 1.35, 1.8, 2.2];
+        ReadOnlySpan<double> rim = [1.5, 1.85, 2.4, 3, 3.55];
+        ReadOnlySpan<double> twoWay = [0, .9, 1.25, 1.6, 2];
+        return design switch
+        {
+            TrayDesign.Cone => (3 + level, level == 0 ? 1.4 : 1.75, cone[level]),
+            TrayDesign.BoldCone => (3 + level, rim[level], bold[level]),
+            TrayDesign.TwoWay => (2.5 + .75 * level, level == 0 ? 1.3 : 1.55, twoWay[level]),
+            _ => throw new ArgumentOutOfRangeException(nameof(design)),
+        };
     }
 
     internal static BitmapSource Resize(BitmapSource source, int size)
@@ -102,66 +192,30 @@ internal static partial class Images
         return image;
     }
 
-    internal static BitmapSource Tint(BitmapSource source, DeviceSettings? settings)
+    internal static Color BorderColor(DeviceSettings? settings)
     {
-        if (
-            settings is null
-            || settings.Hue == 0 && settings.Saturation == 0 && settings.Brightness == 0
-        )
-        {
-            return source;
-        }
+        // Keep the original gray as the starting point for saved device colors.
+        const byte gray = 88;
+        if (settings is null)
+            return Color.FromRgb(gray, gray, gray);
 
-        var converted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
-        var stride = converted.PixelWidth * 4;
-        var bytes = new byte[stride * converted.PixelHeight];
-        converted.CopyPixels(bytes, stride, 0);
-        var brightnessOffset = settings.Brightness / 100d;
-        var saturationOffset = settings.Saturation / 100d;
+        var light = Math.Clamp(gray / 255d + settings.Brightness / 100d, 0, 1);
+        var saturation = Math.Clamp(settings.Saturation / 100d, 0, 1);
         var hue = ((settings.Hue % 360 + 360) % 360) / 60d;
-        var hueBlend = 1 - Math.Abs(hue % 2 - 1);
-        // Replace hue while retaining the source's lightness and saturation, then apply
-        // the user's offsets. BGRA's fourth byte is alpha and must remain unchanged.
-        for (var i = 0; i < bytes.Length; i += 4)
+        var chroma = (1 - Math.Abs(2 * light - 1)) * saturation;
+        var x = chroma * (1 - Math.Abs(hue % 2 - 1));
+        var m = light - chroma / 2;
+        var (r, g, b) = (int)hue switch
         {
-            var r = bytes[i + 2] / 255d;
-            var g = bytes[i + 1] / 255d;
-            var b = bytes[i] / 255d;
-            var max = Math.Max(r, Math.Max(g, b));
-            var min = Math.Min(r, Math.Min(g, b));
-            var light = (max + min) / 2;
-            var saturation = max == min ? 0 : (max - min) / (1 - Math.Abs(2 * light - 1));
-            light = Math.Clamp(light + brightnessOffset, 0, 1);
-            saturation = Math.Clamp(saturation + saturationOffset, 0, 1);
-            var chroma = (1 - Math.Abs(2 * light - 1)) * saturation;
-            var x = chroma * hueBlend;
-            var m = light - chroma / 2;
-            (r, g, b) = (int)hue switch
-            {
-                0 => (chroma, x, 0d),
-                1 => (x, chroma, 0d),
-                2 => (0d, chroma, x),
-                3 => (0d, x, chroma),
-                4 => (x, 0d, chroma),
-                _ => (chroma, 0d, x),
-            };
-            bytes[i] = (byte)Math.Round((b + m) * 255);
-            bytes[i + 1] = (byte)Math.Round((g + m) * 255);
-            bytes[i + 2] = (byte)Math.Round((r + m) * 255);
-        }
-
-        var result = BitmapSource.Create(
-            converted.PixelWidth,
-            converted.PixelHeight,
-            96,
-            96,
-            PixelFormats.Bgra32,
-            null,
-            bytes,
-            stride
-        );
-        result.Freeze();
-        return result;
+            0 => (chroma, x, 0d),
+            1 => (x, chroma, 0d),
+            2 => (0d, chroma, x),
+            3 => (0d, x, chroma),
+            4 => (x, 0d, chroma),
+            _ => (chroma, 0d, x),
+        };
+        byte Channel(double value) => (byte)Math.Round((value + m) * 255);
+        return Color.FromRgb(Channel(r), Channel(g), Channel(b));
     }
 
     [LibraryImport("user32.dll", SetLastError = true)]

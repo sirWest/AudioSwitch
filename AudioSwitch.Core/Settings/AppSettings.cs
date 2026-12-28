@@ -14,6 +14,7 @@ public sealed class AppSettings
     // Settings schema version, independent of the application release number.
     public int Version { get; set; } = 1;
     public AppTheme Theme { get; set; } = AppTheme.System;
+    public TrayDesign TrayDesign { get; set; } = TrayDesign.Classic;
     public Direction DefaultDirection { get; set; }
     public bool ShowBothDeviceGroups { get; set; }
 
@@ -72,7 +73,7 @@ public sealed class AppSettings
             );
         }
 
-        if (!Enum.IsDefined(Theme))
+        if (!Enum.IsDefined(Theme) || !Enum.IsDefined(TrayDesign))
         {
             throw new InvalidDataException("Invalid appearance setting.");
         }

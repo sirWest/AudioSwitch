@@ -172,7 +172,10 @@
         <DockPanel>
           <Button
             DockPanel.Dock="Right"
-            Content="&#x2699;"
+            AutomationProperties.Name="Settings"
+            FontFamily="Segoe MDL2 Assets"
+            FontSize="16"
+            Content="&#xE713;"
             ToolTip="Settings"
             Width="26"
             Height="24"
@@ -324,7 +327,10 @@
           <DockPanel x:Name="header" Margin="0,0,0,3">
             <Button
               DockPanel.Dock="Right"
-              Content="&#x2699;"
+              AutomationProperties.Name="Settings"
+              FontFamily="Segoe MDL2 Assets"
+              FontSize="16"
+              Content="&#xE713;"
               ToolTip="Settings"
               Width="26"
               Height="24"

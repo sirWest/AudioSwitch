@@ -4,11 +4,13 @@ using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Threading;
 using AudioSwitch.Core.Audio;
 using AudioSwitch.Core.Settings;
+using AudioSwitch.Imaging;
 using AudioSwitch.Shell;
 
 namespace AudioSwitch.Settings;
@@ -148,9 +150,59 @@ internal sealed partial class SettingsWindow
     {
         theme.ItemsSource = Enum.GetValues<AppTheme>();
         deviceGroup.ItemsSource = Enum.GetValues<DeviceGroup>();
+        RefreshTrayDesigns();
+        app.TrayStateChanged += RefreshTrayDesigns;
         startup.IsChecked = StartupRegistration.IsEnabled;
         startup.IsEnabled = app.IsDefaultProfile;
         scrollPicker.Initialize(settings);
+    }
+
+    private (bool LightTaskbar, Color Border)? previewColors;
+
+    private sealed record TrayDesignRow(
+        TrayDesign Design,
+        string Name,
+        Brush Background,
+        BitmapSource[] Icons
+    );
+
+    private Brush TaskbarBackground =>
+        new SolidColorBrush(
+            app.LightTaskbar ? Color.FromRgb(232, 237, 244) : Color.FromRgb(36, 39, 44)
+        );
+
+    private void RefreshTrayDesigns()
+    {
+        var device = app.TrayDeviceId is { } id ? settings.ForDevice(id) : null;
+        var colors = (app.LightTaskbar, Images.BorderColor(device));
+        if (previewColors == colors)
+            return;
+
+        previewColors = colors;
+        TrayDesignRow Row(TrayDesign design, string name) =>
+            new(
+                design,
+                name,
+                TaskbarBackground,
+                Enum.GetValues<TrayLevel>()
+                    .Select(state => Images.TrayAsset(state, app.LightTaskbar, device, design))
+                    .ToArray()
+            );
+
+        trayDesign.ItemsSource = new[]
+        {
+            Row(TrayDesign.Classic, "Classic"),
+            Row(TrayDesign.Cone, "Cone"),
+            Row(TrayDesign.BoldCone, "Bold cone"),
+            Row(TrayDesign.TwoWay, "Two-way"),
+        };
+        trayDesign.SelectedValue = settings.TrayDesign;
+    }
+
+    private void TrayDesignChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (trayDesign.SelectedValue is TrayDesign design)
+            settings.TrayDesign = design;
     }
 
     private void ThemeSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -190,6 +242,8 @@ internal sealed partial class SettingsWindow
             return;
         foreach (var commit in commitEditors)
             commit();
+        if (ReferenceEquals(tabs.SelectedItem, generalTab))
+            RefreshTrayDesigns();
         if (ReferenceEquals(tabs.SelectedItem, pairsTab))
             RefreshPairs();
         if (ReferenceEquals(tabs.SelectedItem, hotkeysTab))
@@ -203,6 +257,7 @@ internal sealed partial class SettingsWindow
     private void WindowClosed(object? sender, EventArgs e)
     {
         logTimer.Stop();
+        app.TrayStateChanged -= RefreshTrayDesigns;
         foreach (var cleanup in cleanupEditors)
             cleanup();
         app.Osd.Moved -= OsdMoved;

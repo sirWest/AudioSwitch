@@ -91,14 +91,15 @@
         Margin="0,2"
       />
       <WrapPanel Margin="0,6,0,0" VerticalAlignment="Center">
-        <Image
-          x:Name="preview"
-          Width="32"
-          Height="32"
-          Margin="0,0,8,0"
-          AutomationProperties.Name="Tray icon preview"
-          RenderOptions.BitmapScalingMode="HighQuality"
-        />
+        <Border x:Name="previewBackground" Padding="4" CornerRadius="4" Margin="0,0,8,0">
+          <Image
+            x:Name="preview"
+            Width="32"
+            Height="32"
+            AutomationProperties.Name="Tray icon preview"
+            RenderOptions.BitmapScalingMode="HighQuality"
+          />
+        </Border>
         <Button
           x:Name="browseIcon"
           Content="Browse..."
@@ -110,6 +111,7 @@
         <Button
           x:Name="resetIcon"
           Content="Reset icon"
+          ToolTip="Remove the custom icon and reset hue, saturation and brightness."
           MinWidth="78"
           Margin="3"
           Padding="10,5"

@@ -160,6 +160,8 @@ public sealed class SettingsTests : IDisposable
         var settings = store.Load();
         Assert.Equal(DeviceGroup.Playback, settings.DefaultDeviceGroup);
         Assert.Equal(AppTheme.System, settings.Theme);
+        Assert.Equal(TrayDesign.Classic, settings.TrayDesign);
+        settings.TrayDesign = TrayDesign.TwoWay;
         settings.DefaultDeviceGroup = DeviceGroup.Both;
         settings.Theme = AppTheme.Dark;
         settings.Osd.Skin = "Ice";
@@ -171,6 +173,10 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(DeviceGroup.Both, restored.DefaultDeviceGroup);
         Assert.Equal(AppTheme.Dark, restored.Theme);
         var clone = restored.Clone();
+        Assert.Equal(TrayDesign.TwoWay, clone.TrayDesign);
+        clone.TrayDesign = (TrayDesign)99;
+        Assert.Throws<InvalidDataException>(clone.Validate);
+        Assert.Equal(TrayDesign.TwoWay, restored.TrayDesign);
         clone.DefaultDeviceGroup = DeviceGroup.Recording;
         clone.Theme = AppTheme.Light;
         clone.Osd.Skin = "Default";

@@ -41,6 +41,13 @@ internal static partial class Native
         string? title
     );
 
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromRect(in Rect rect, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowVisible(nint hwnd);
+
     private static nint TaskbarAt(MonitorInfo monitor, out Rect bounds)
     {
         foreach (var className in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
@@ -70,7 +77,9 @@ internal static partial class Native
         private readonly Window window;
         private readonly nint hwnd;
         private readonly Rect target;
-        private readonly Rect clip;
+        private readonly Rect screen;
+        private readonly bool needsClip;
+        private readonly bool topmost;
         private readonly nint taskbar;
         private readonly int offsetX;
         private readonly int offsetY;
@@ -111,7 +120,8 @@ internal static partial class Native
                 return;
             }
 
-            clip = monitor.Work;
+            topmost = window.Topmost;
+            screen = monitor.Monitor;
             if (bar.Right - bar.Left >= bar.Bottom - bar.Top)
             {
                 if (
@@ -119,13 +129,11 @@ internal static partial class Native
                     < Math.Abs(bar.Bottom - monitor.Monitor.Bottom)
                 )
                 {
-                    clip.Top = Math.Max(clip.Top, bar.Bottom);
-                    offsetY = clip.Top - target.Bottom;
+                    offsetY = screen.Top - target.Bottom;
                 }
                 else
                 {
-                    clip.Bottom = Math.Min(clip.Bottom, bar.Top);
-                    offsetY = clip.Bottom - target.Top;
+                    offsetY = screen.Bottom - target.Top;
                 }
             }
             else if (
@@ -133,16 +141,23 @@ internal static partial class Native
                 < Math.Abs(bar.Right - monitor.Monitor.Right)
             )
             {
-                clip.Left = Math.Max(clip.Left, bar.Right);
-                offsetX = clip.Left - target.Right;
+                offsetX = screen.Left - target.Right;
             }
             else
             {
-                clip.Right = Math.Min(clip.Right, bar.Left);
-                offsetX = clip.Right - target.Left;
+                offsetX = screen.Right - target.Left;
             }
 
-            // Prepare while cloaked; keep the frame and its shadow behind the taskbar.
+            // Let the display edge crop the slide unless it would spill onto another
+            // monitor. The work area can reserve a full strip for a floating dock.
+            var staged = new Rect
+            {
+                Left = target.Left + offsetX,
+                Right = target.Right + offsetX,
+                Top = target.Top + offsetY,
+                Bottom = target.Bottom + offsetY,
+            };
+            needsClip = MonitorFromRect(in staged, 0) != 0; // MONITOR_DEFAULTTONULL
             prepared = Frame(closing ? 1 : 0);
             if (!prepared)
             {
@@ -193,13 +208,26 @@ internal static partial class Native
         {
             var x = target.Left + (int)Math.Round(offsetX * (1 - visible));
             var y = target.Top + (int)Math.Round(offsetY * (1 - visible));
+            if (needsClip && !ClipToScreen(x, y))
+            {
+                return false;
+            }
+
+            // A replacement shell can hide Explorer and draw separate topmost islands.
+            // Stay below those windows even if the hidden taskbar changes Z order.
+            var after = IsWindowVisible(taskbar) ? taskbar : new nint(-2); // HWND_NOTOPMOST
+            return SetWindowPos(hwnd, after, x, y, 0, 0, 0x11);
+        }
+
+        private bool ClipToScreen(int x, int y)
+        {
             var width = target.Right - target.Left;
             var height = target.Bottom - target.Top;
             var region = CreateRectRgn(
-                Math.Clamp(clip.Left - x, 0, width),
-                Math.Clamp(clip.Top - y, 0, height),
-                Math.Clamp(clip.Right - x, 0, width),
-                Math.Clamp(clip.Bottom - y, 0, height)
+                Math.Clamp(screen.Left - x, 0, width),
+                Math.Clamp(screen.Top - y, 0, height),
+                Math.Clamp(screen.Right - x, 0, width),
+                Math.Clamp(screen.Bottom - y, 0, height)
             );
             if (region == 0)
             {
@@ -212,8 +240,8 @@ internal static partial class Native
                 return false;
             }
 
-            // Windows owns the region. SWP_NOACTIVATE preserves the foreground handoff.
-            return SetWindowPos(hwnd, taskbar, x, y, 0, 0, 0x11);
+            // Windows owns the region after a successful SetWindowRgn.
+            return true;
         }
 
         private void Complete()
@@ -241,14 +269,17 @@ internal static partial class Native
             var flags = window.IsVisible ? 0x11u : 0x91u; // SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW
             SetWindowPos(
                 hwnd,
-                window.Topmost ? new nint(-1) : new nint(-2),
+                topmost ? new nint(-1) : new nint(-2),
                 target.Left,
                 target.Top,
                 0,
                 0,
                 flags
             );
-            SetWindowRgn(hwnd, 0, true);
+            if (needsClip)
+            {
+                SetWindowRgn(hwnd, 0, true);
+            }
         }
 
         public void Dispose()
